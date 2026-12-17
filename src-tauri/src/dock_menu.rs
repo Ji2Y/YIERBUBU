@@ -1,7 +1,11 @@
-use std::sync::{mpsc, OnceLock};
+use std::{
+    ffi::{c_char, CString},
+    sync::{mpsc, OnceLock},
+};
 use tauri::{AppHandle, Emitter, EventTarget};
 
 use crate::desktop::{run_menu_action, MenuAction};
+use crate::i18n::tr;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -10,6 +14,40 @@ extern "C" {
     fn install_pet_dock_menu() -> bool;
     fn observe_pet_exposure(window: *mut std::ffi::c_void);
     fn pet_low_power_mode() -> bool;
+    fn set_pet_dock_titles(
+        settings: *const c_char,
+        show: *const c_char,
+        disable_pass_through: *const c_char,
+        reset: *const c_char,
+    );
+}
+
+/// Hand the Dock menu its titles in the current language. AppKit rebuilds the menu
+/// from these each time the Dock asks for it. Must run on the AppKit main thread.
+fn apply_dock_titles() {
+    let [settings, show, disable_pass_through, reset] = [
+        tr("Settings…"),
+        tr("Show Pet"),
+        tr("Disable Click-Through"),
+        tr("Reset Position"),
+    ]
+    .map(|title| CString::new(title).unwrap_or_default());
+    // SAFETY: called on the AppKit main thread; the bridge copies the strings before returning.
+    unsafe {
+        set_pet_dock_titles(
+            settings.as_ptr(),
+            show.as_ptr(),
+            disable_pass_through.as_ptr(),
+            reset.as_ptr(),
+        )
+    };
+}
+
+/// Re-label the Dock menu after the in-app language changes.
+pub fn refresh_language(app: &AppHandle) {
+    if let Err(error) = app.run_on_main_thread(apply_dock_titles) {
+        eprintln!("failed to relabel the Dock menu: {error}");
+    }
 }
 
 pub fn low_power_mode() -> bool {
@@ -61,6 +99,7 @@ pub fn install(app: &AppHandle, window: &tauri::WebviewWindow) {
         // SAFETY: setup retains the pet window on the AppKit main thread.
         unsafe { observe_pet_exposure(native) };
     }
+    apply_dock_titles();
     if !unsafe { install_pet_dock_menu() } {
         eprintln!("Could not register the pet Dock menu");
     }

@@ -1,7 +1,7 @@
 import './style.css';
 import { idleInterval, MotionCadence } from './renderCadence';
 import {
-  defaultKeyboardLayout, isKeyboardLayout, isMainTypingKey, keyAtPoint, keyForCode, keyPoint, keyPosition,
+  defaultKeyboardLayout, isKeyboardLayout, isMainTypingKey, keyAtPoint, keyForCode, keyLabelText, keyPoint, keyPosition,
   typingShiftFor, type Hand, type KeyboardLayout, type KeyPlacement,
 } from './keyboard';
 import {
@@ -53,6 +53,7 @@ import {
 import { CameraPresence, type CameraStatus } from './presence/cameraPresence';
 import type { ActivitySighting } from './presence/presenceTracker';
 import { publishCameraStatus } from './presence/status';
+import { setLanguage, t, translatePage } from './i18n';
 
 // Key progress runs from 0 to 1. When re-pressing, the paw only needs to lift above the contact point, not retract fully.
 const contactProgress = 0.75;
@@ -83,7 +84,9 @@ const fishingCycleStartMs = fishingEnterMs * fishingHandoff;
 const fishingEntryOffsetMs = 62;
 const passThroughHoverOpacity = 50;
 const passThroughHoverRecheckMs = 100;
-const restReminderAnnouncement = 'Time for a break';
+function restReminderAnnouncement(): string {
+  return t('Time for a break');
+}
 
 type PetAction =
   | { kind: 'key' | 'backgroundKey'; code: string; down: boolean }
@@ -95,6 +98,10 @@ type PetAction =
 const petWindow = tauri?.window.getCurrentWindow();
 // While the owner is away (camera), a nap only ends when the pet is clicked.
 const awayNapAfterMs = 3 * 60_000;
+// Back from a break while the pet slacks off: it notices it is being watched after this long…
+const caughtDelayMs = 3_000;
+// …and sweats for this long.
+const caughtSweatMs = 1_700;
 // Where the camera saw the owner snacking → which built-in action the pet plays along with.
 function snackActionFor(activity: ActivitySighting): ShortIdleKind {
   if (activity.kind === 'drinking') return activity.label === 'bottle' ? 'boba' : 'tea';
@@ -207,20 +214,33 @@ type IdleExit =
 
 const characterNames: Record<Character, string> = { 一二: 'Yier', 布布: 'Bubu' };
 
+function characterName(character: Character): string {
+  return t(characterNames[character]);
+}
+
+// English keys for t(); translated when shown.
 const idleDescriptions: Record<IdleKind, string> = {
-  fishing: 'is slacking off',
-  phone: 'is sneaking a look at the phone',
-  tea: 'is drinking hot tea',
-  boba: 'is drinking bubble tea',
-  noodle: 'is eating cup noodles',
-  drumstick: 'is eating a drumstick',
-  cheekRub: 'is rubbing cheeks',
-  stretch: 'is stretching',
-  whistle: 'is whistling',
-  makeup: 'is touching up makeup',
-  nosePick: 'is picking nose',
-  sleep: 'is dozing off',
+  fishing: '{name} is slacking off',
+  phone: '{name} is sneaking a look at the phone',
+  tea: '{name} is drinking hot tea',
+  boba: '{name} is drinking bubble tea',
+  noodle: '{name} is eating cup noodles',
+  drumstick: '{name} is eating a drumstick',
+  cheekRub: '{name} is rubbing cheeks',
+  stretch: '{name} is stretching',
+  whistle: '{name} is whistling',
+  makeup: '{name} is touching up makeup',
+  nosePick: '{name} is picking nose',
+  sleep: '{name} is dozing off',
 };
+
+function idleDescription(character: Character, kind: IdleKind): string {
+  return t(idleDescriptions[kind], { name: characterName(character) });
+}
+
+function petCanvasTitle(): string {
+  return t('Hold the head to rub it, hold the left cheek to pinch it, drag the body or keyboard to move the pet, right-click to open the pet menu');
+}
 
 function idleEnterDuration(kind: IdleKind): number {
   return kind === 'fishing' ? fishingEnterMs : deskIdleEnterMs[kind];
@@ -232,9 +252,10 @@ const characters = document.querySelector<HTMLFieldSetElement>('#characters');
 const context = canvas?.getContext('2d');
 
 if (!canvas || !status || !context || !characters) {
-  throw new Error('The Yier & Bubu scene requires Canvas 2D, a character selector and a key status indicator.');
+  throw new Error(t('The Yier & Bubu scene requires Canvas 2D, a character selector and a key status indicator.'));
 }
 
+translatePage();
 void startBearScene(canvas, context, status, characters);
 
 function pressDepthAt(progress: number): number {
@@ -362,7 +383,7 @@ async function startBearScene(
     const probeCtx = probeCanvas.getContext('2d');
     if (!probeCtx) {
       probeCanvas.width = 0;
-      throw new Error('Unable to create the character pack test-render canvas');
+      throw new Error(t('Unable to create the character pack test-render canvas'));
     }
     try {
       probeCtx.setTransform(probeCanvas.width / scene.width, 0, 0, probeCanvas.height / scene.height, 0, 0);
@@ -453,6 +474,8 @@ async function startBearScene(
         cadence.reset();
       }).catch(console.error);
       const settings = await core.invoke<PetSettings>('get_pet_settings');
+      // First, so the cached language the other windows start from stays in sync.
+      if (setLanguage(settings.preferences.language ?? 'en')) translatePage();
       adaptive = settings.lowPowerMode !== undefined;
       if (!powerEvent) lowPowerMode = settings.lowPowerMode ?? false;
       inputEnabled = settings.inputEnabled;
@@ -485,7 +508,7 @@ async function startBearScene(
       console.error('Failed to read pet settings', error);
     }
     canvas.tabIndex = 0;
-    canvas.title = 'Hold the head to rub it, hold the left cheek to pinch it, drag the body or keyboard to move the pet, right-click to open the pet menu';
+    canvas.title = petCanvasTitle();
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       resetMouseButtons();
@@ -497,7 +520,7 @@ async function startBearScene(
         viewportHeight: window.innerHeight,
       }).catch((error: unknown) => {
         console.error('Failed to open the pet menu', error);
-        status.textContent = 'Failed to open the pet menu';
+        status.textContent = t('Failed to open the pet menu');
       });
     });
   } else {
@@ -565,6 +588,12 @@ async function startBearScene(
   // Camera presence: the owner left the desk, and/or the pet fell asleep and only a click wakes it.
   let ownerAway = false;
   let napLocked = false;
+  // The camera sees the owner asleep at the desk (eyes closed for a while).
+  let ownerAsleep = false;
+  // The owner just came back while the pet was slacking: it keeps slacking for
+  // caughtDelayMs, ignoring keyboard & mouse, then notices it is being watched.
+  let noticing = false;
+  let caughtTimer: number | undefined;
   let cameraEnabled = false;
   let cameraPresence: CameraPresence | null = null;
   let cameraStatus: { status: CameraStatus; detail?: string } = { status: 'off' };
@@ -866,7 +895,7 @@ async function startBearScene(
     clearKeyProjections();
     clearMouseClickEffects();
     updateSceneLabel();
-    status.textContent = restReminder?.phase === 'rubbing' ? restReminderAnnouncement : `${characterNames[character]} ${idleDescriptions[kind]}`;
+    status.textContent = restReminder?.phase === 'rubbing' ? restReminderAnnouncement() : idleDescription(character, kind);
   }
 
   function beginIdleExit(now: number, queueSleep = false, keepManual = true): void {
@@ -881,10 +910,10 @@ async function startBearScene(
       idleExit = from ? { kind: 'desk', at: now, from, ...(manual ? { manual: true } : {}) } : null;
     }
     if (activeIdle.kind === 'sleep') napLocked = false;
-    const previousText = `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
+    const previousText = idleDescription(character, activeIdle.kind);
     activeIdle = null;
     pendingSleep = queueSleep;
-    if (status.textContent === previousText || status.textContent === restReminderAnnouncement) status.textContent = '';
+    if (status.textContent === previousText || status.textContent === restReminderAnnouncement()) status.textContent = '';
     updateSceneLabel();
   }
 
@@ -1174,14 +1203,15 @@ async function startBearScene(
 
   function updateSceneLabel(): void {
     if (activeVectorRuntime) {
-      canvas.setAttribute('aria-label', runtimeHost.member.name);
+      canvas.setAttribute('aria-label', t(runtimeHost.member.name));
       return;
     }
-    const label = exitStartedAt !== null ? `${characterNames[character]} is kicking off the desk to clock out`
-      : entranceStartedAt !== null ? `${characterNames[character]} is popping up from behind the keyboard`
-      : characterSwitch ? `${characterNames[character]} is handing over to ${characterNames[characterSwitch.to]}`
-      : cheekPinchGesture ? `${characterNames[character]}'s cheek is being pinched`
-      : activeIdle === null ? `${characterNames[character]} is sitting at the keyboard and mouse` : `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
+    const name = characterName(character);
+    const label = exitStartedAt !== null ? t('{name} is kicking off the desk to clock out', { name })
+      : entranceStartedAt !== null ? t('{name} is popping up from behind the keyboard', { name })
+      : characterSwitch ? t('{name} is handing over to {other}', { name, other: characterName(characterSwitch.to) })
+      : cheekPinchGesture ? t("{name}'s cheek is being pinched", { name })
+      : activeIdle === null ? t('{name} is sitting at the keyboard and mouse', { name }) : idleDescription(character, activeIdle.kind);
     canvas.setAttribute('aria-label', label);
   }
 
@@ -1201,7 +1231,7 @@ async function startBearScene(
       syncActiveMember(legacyCharacterToRef(character).memberId);
       characterSwitch = null;
       updateSceneLabel();
-      status.textContent = `Selected ${characterNames[character]}`;
+      status.textContent = t('Selected {name}', { name: characterName(character) });
     }
     // If switched back quickly, finish the current handoff first, then continue with the last selection.
     if (!characterSwitch && selectedCharacter !== character && !currentDeskIdleAt(now)
@@ -1212,12 +1242,12 @@ async function startBearScene(
         character = selectedCharacter;
         syncActiveMember(targetMemberId);
         updateSceneLabel();
-        status.textContent = `Selected ${characterNames[character]}`;
+        status.textContent = t('Selected {name}', { name: characterName(character) });
         return;
       }
       characterSwitch = { to: selectedCharacter, startedAt: now };
       updateSceneLabel();
-      status.textContent = `Switching to ${characterNames[selectedCharacter]}`;
+      status.textContent = t('Switching to {name}', { name: characterName(selectedCharacter) });
     }
   }
 
@@ -1272,7 +1302,7 @@ async function startBearScene(
   // Also true while the camera says the owner is away or the pet is in a locked nap:
   // keyboard & mouse are then neither mirrored nor able to wake the pet.
   function isManualInteractionActive(): boolean {
-    return Boolean(ownerAway || napLocked || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
+    return Boolean(ownerAway || napLocked || noticing || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
@@ -1292,7 +1322,7 @@ async function startBearScene(
   }
 
   function recordActivity(): void {
-    if (!inputEnabled || ownerAway || napLocked) return;
+    if (!inputEnabled || ownerAway || napLocked || noticing) return;
     if (activeVectorRuntime) {
       vectorIdle = undefined;
       if (activeVectorRuntime.controller.activeTimelineActionId && !vectorPointerGesture) {
@@ -1319,7 +1349,22 @@ async function startBearScene(
     }
   }
 
+  /** Re-translate everything already on screen after the language changed. */
+  function applyLanguage(): void {
+    translatePage();
+    if (tauri) canvas.title = petCanvasTitle();
+    updateSceneLabel();
+    status.textContent = activeIdle === null ? ''
+      : restReminder?.phase === 'rubbing' ? restReminderAnnouncement() : idleDescription(character, activeIdle.kind);
+    // Keycap projections are pre-rendered with their legends; the keyboard layer rebuilds itself
+    // when it notices the language changed, and canvas labels are chosen per frame.
+    clearKeyProjections();
+    if (!isHidden()) render();
+  }
+
   function presenceMood(): string | undefined {
+    // English keys: the settings window translates the mood into its own language.
+    if (napLocked && ownerAsleep) return 'You dozed off, so they are napping too.';
     if (napLocked) return 'Napping until you click the pet.';
     if (activeIdle?.manual && (activeIdle.kind === 'tea' || activeIdle.kind === 'boba')) return 'Having a drink with you.';
     if (activeIdle?.manual && (activeIdle.kind === 'noodle' || activeIdle.kind === 'drumstick')) return 'Having a snack with you.';
@@ -1336,9 +1381,60 @@ async function startBearScene(
     });
   }
 
+  function cancelNoticing(): void {
+    window.clearTimeout(caughtTimer);
+    caughtTimer = undefined;
+    noticing = false;
+  }
+
+  function isSlackingOff(): boolean {
+    return Boolean((activeIdle && !activeIdle.manual && activeIdle.kind !== 'sleep') || (idleExit && !isManualInteractionActive()));
+  }
+
+  /** Caught slacking: break a sweat and scramble back to the keyboard. */
+  function noticeBeingWatched(): void {
+    cancelNoticing();
+    const wasSlacking = isSlackingOff();
+    if (napLocked || ownerAway || isHidden() || exitStartedAt !== null) return;
+    if (!wasSlacking) return;
+    const now = performance.now();
+    wakeFromIdle(true);
+    // Reuse the "typing hard" sweat drop as a 2-second "oops, caught!" moment.
+    sweat = { startedAt: now, lastPressAt: now + caughtSweatMs };
+    scheduleMotion();
+    publishPresence();
+  }
+
+  /** The camera sees the owner asleep at the desk: the pet dozes off too (and stays asleep until clicked). */
+  function handleOwnerAsleep(asleep: boolean): void {
+    ownerAsleep = asleep;
+    if (asleep && !napLocked && !ownerAway && cameraEnabled && !activeVectorRuntime && !isHidden()
+      && exitStartedAt === null && !characterSwitch) {
+      cancelNoticing();
+      const now = performance.now();
+      endEntrance(now);
+      finishRestReminder(now);
+      stopCheekPinch(true);
+      resetInput(true, true);
+      lastActivityAt = now;
+      if (activeIdle) {
+        // Finish the current pose first; the sleep starts after the exit animation.
+        beginIdleExit(now, true, false);
+      } else {
+        idleExit = null;
+        startIdle('sleep', now);
+        render();
+      }
+      scheduleIdleTick(now);
+      scheduleMotion();
+    }
+    publishPresence();
+  }
+
   /** The camera lost the owner: stop mirroring input and start slacking off right away. */
   function handleOwnerAway(): void {
     if (ownerAway) return;
+    cancelNoticing();
     ownerAway = true;
     const now = performance.now();
     if (!isHidden() && exitStartedAt === null) {
@@ -1355,12 +1451,20 @@ async function startBearScene(
   function handleOwnerBack(): void {
     if (!ownerAway) return;
     ownerAway = false;
-    if (!napLocked && !isHidden() && exitStartedAt === null) wakeFromIdle();
+    if (!napLocked && !isHidden() && exitStartedAt === null && cameraEnabled) {
+      // Keep slacking for a moment before realising someone is watching.
+      noticing = true;
+      window.clearTimeout(caughtTimer);
+      caughtTimer = window.setTimeout(noticeBeingWatched, caughtDelayMs);
+    } else if (!napLocked && !isHidden() && exitStartedAt === null) {
+      wakeFromIdle();
+    }
     publishPresence();
   }
 
   /** A click on the pet: the only thing that ends a locked nap. */
   function wakeByTouch(): void {
+    cancelNoticing();
     napLocked = false;
     ownerAway = false;
     cameraPresence?.markPresent();
@@ -1388,7 +1492,9 @@ async function startBearScene(
       camera?.stop();
       cameraStatus = { status: 'off' };
       napLocked = false;
+      ownerAsleep = false;
       handleOwnerBack();
+      cancelNoticing();
       publishPresence();
       return;
     }
@@ -1400,6 +1506,7 @@ async function startBearScene(
     cameraPresence = new CameraPresence({
       onPresence: present => (present ? handleOwnerBack() : handleOwnerAway()),
       onActivity: handleOwnerSnack,
+      onOwnerAsleep: handleOwnerAsleep,
       onStatus: (next, detail) => {
         cameraStatus = detail ? { status: next, detail } : { status: next };
         // Without a working camera, never leave the pet stuck in "away".
@@ -1719,7 +1826,9 @@ async function startBearScene(
   }
 
   function updateInput(motion: KeyMotion): void {
-    status.textContent = `${characterNames[character]} ${motion.holds > 0 ? 'pressed' : 'released'} ${motion.key.label}`;
+    status.textContent = t(motion.holds > 0 ? '{name} pressed {key}' : '{name} released {key}', {
+      name: characterName(character), key: keyLabelText(motion.key),
+    });
     scheduleMotion();
   }
 
@@ -1877,7 +1986,9 @@ async function startBearScene(
         if (!fishingFrameVisible && !characterSwitch && entranceStartedAt === null && exitStartedAt === null) {
           addMouseClickEffect(mouseClickEffects, button, mouse, workstation.devicesFacePet, performance.now());
         }
-        status.textContent = `${characterNames[character]} clicked the mouse ${mouseButtonLabels[button]}`;
+        status.textContent = t('{name} clicked the mouse {button}', {
+          name: characterName(character), button: t(mouseButtonLabels[button]),
+        });
       }
       scheduleMotion();
       return;
@@ -2062,7 +2173,7 @@ async function startBearScene(
       cheekPinchGesture = null;
       if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
       canvas.classList.remove('head-rubbing');
-      if (status.textContent === `Pinching ${characterNames[character]}'s cheek`) status.textContent = '';
+      if (status.textContent === t("Pinching {name}'s cheek", { name: characterName(character) })) status.textContent = '';
     }
     if (immediate) {
       const wasActive = cheekPinch.amount > 0;
@@ -2137,7 +2248,7 @@ async function startBearScene(
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null) return;
-    if ((napLocked || ownerAway) && inputEnabled && !isHidden()) {
+    if ((napLocked || ownerAway || noticing) && inputEnabled && !isHidden()) {
       wakeByTouch();
       return;
     }
@@ -2188,7 +2299,7 @@ async function startBearScene(
         clearMouseClickEffects(80);
         canvas.classList.remove('head-rub-hover');
         canvas.classList.add('head-rubbing');
-        status.textContent = `Pinching ${characterNames[character]}'s cheek`;
+        status.textContent = t("Pinching {name}'s cheek", { name: characterName(character) });
         updateSceneLabel();
         scheduleMotion();
       } else if (event.isPrimary && event.pointerType === 'mouse' && canRub && isOnHead(point)) {
@@ -2200,7 +2311,7 @@ async function startBearScene(
         clearMouseClickEffects(80);
         canvas.classList.remove('head-rub-hover');
         canvas.classList.add('head-rubbing');
-        status.textContent = `Rubbing ${characterNames[character]}'s head`;
+        status.textContent = t("Rubbing {name}'s head", { name: characterName(character) });
         scheduleMotion();
       } else if (event.isPrimary) {
         resetMouseButtons();
@@ -2306,7 +2417,7 @@ async function startBearScene(
         const builtinRt = createBuiltinPackRuntime();
         return builtinRt;
       }
-      if (!tauri) throw new Error('Browser demo mode does not support loading external character packs');
+      if (!tauri) throw new Error(t('Browser demo mode does not support loading external character packs'));
       const payload = await tauri.core.invoke<ValidatedPackPayload>('load_character_pack', {
         packId: selection.packId,
       });
@@ -2426,6 +2537,7 @@ async function startBearScene(
       setProjectionEnabled(payload.keyProjection);
       setRestPreferences(payload.restReminder);
       setCameraPresence(payload.cameraPresence === true);
+      if (payload.language && setLanguage(payload.language)) applyLanguage();
     });
     void petWindow.listen<PassThroughCursor | null>('pet-pass-through-cursor', ({ payload }) => {
       passThroughCursor = payload;
@@ -2596,8 +2708,10 @@ async function startBearScene(
         away: handleOwnerAway,
         back: handleOwnerBack,
         snack: (label = 'cup') => handleOwnerSnack({ kind: ['cup', 'bottle', 'wine glass'].includes(label) ? 'drinking' : 'eating', label }),
-        touch: () => (napLocked || ownerAway) && wakeByTouch(),
-        state: () => ({ ownerAway, napLocked, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
+        touch: () => (napLocked || ownerAway || noticing) && wakeByTouch(),
+        sleep: () => handleOwnerAsleep(true),
+        wake: () => handleOwnerAsleep(false),
+        state: () => ({ ownerAway, napLocked, ownerAsleep, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
       },
     });
   }

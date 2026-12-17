@@ -2,6 +2,10 @@ import './petMenu.css';
 import type { Character } from './bearScene';
 import type { MenuActionSummary } from './characters/types';
 import { tauri, type CharacterSelection, type CharacterSelectionSnapshot, type PetPreferences } from './desktopApi';
+import { isLanguage, setLanguage, t, translatePage } from './i18n';
+
+// Before the first layout pass: the menu is measured (and the window sized) in this language.
+translatePage();
 
 interface PetMenuState {
   paused: boolean;
@@ -283,12 +287,12 @@ function scheduleCategorySwitch(category: CategoryId) {
 function applyCharacter(character: Character) {
   document.documentElement.dataset.character = character;
   document.documentElement.dataset.theme = character === '布布' ? 'cool' : 'warm';
-  switchCharacter.textContent = character === '布布' ? 'Hand Over to Yier' : 'Hand Over to Bubu';
+  switchCharacter.textContent = t(character === '布布' ? 'Hand Over to Yier' : 'Hand Over to Bubu');
   if (character === '布布') {
-    exclusiveInteract.textContent = 'Pick Nose';
+    exclusiveInteract.textContent = t('Pick Nose');
     exclusiveInteract.dataset.interact = 'nosePick';
   } else {
-    exclusiveInteract.textContent = 'Touch Up Makeup';
+    exclusiveInteract.textContent = t('Touch Up Makeup');
     exclusiveInteract.dataset.interact = 'makeup';
   }
 }
@@ -301,14 +305,16 @@ function applyMenuState(state: PetMenuState) {
     hasInteractSubmenu = true;
     interactTrigger.hidden = false;
     applyCharacter(state.character);
-    if (state.switchLabel) switchCharacter.textContent = state.switchLabel;
+    // The label comes localized from Rust; t() is a no-op then, and covers the built-in labels
+    // if the state was read just before the language switched.
+    if (state.switchLabel) switchCharacter.textContent = t(state.switchLabel);
     if (state.theme) document.documentElement.dataset.theme = state.theme;
     return;
   }
 
   delete document.documentElement.dataset.character;
   document.documentElement.dataset.theme = state.theme === 'cool' ? 'cool' : 'warm';
-  switchCharacter.textContent = state.switchLabel || 'Swap Partner';
+  switchCharacter.textContent = state.switchLabel || t('Swap Partner');
 
   const actions = state.menuActions ?? [];
   usingCustomInteract = true;
@@ -320,6 +326,8 @@ function applyMenuState(state: PetMenuState) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute('role', 'menuitem');
+    // Labels of external packs are the author's own text: never run them through the dictionary.
+    btn.dataset.noI18n = '';
     btn.textContent = action.label;
     btn.addEventListener('click', () => {
       dismiss({
@@ -370,7 +378,7 @@ async function runRefreshPass(): Promise<boolean> {
   const { paused, expandLeft: left, layoutSeq = 0 } = state;
   applyMenuState(state);
   if (left !== undefined) applyExpand(left);
-  pause.textContent = paused ? 'Resume Input Response' : 'Pause Input Response';
+  pause.textContent = t(paused ? 'Resume Input Response' : 'Pause Input Response');
   pause.dataset.action = paused ? 'resume' : 'pause';
   const metrics = measureMenuLayout();
   return syncWindowSize(metrics, layoutSeq);
@@ -575,7 +583,11 @@ document.addEventListener('contextmenu', event => {
 
 const currentWindow = tauri?.window.getCurrentWindow();
 void currentWindow?.listen<PetPreferences>('pet-preferences', ({ payload }) => {
+  const languageChanged = isLanguage(payload.language) && setLanguage(payload.language);
+  if (languageChanged) translatePage();
   if (!usingCustomInteract) applyCharacter(payload.character);
+  // Re-read the (localized) state and re-fit the window to the new text widths.
+  if (languageChanged) void refresh().catch(console.error);
 }).catch(console.error);
 void currentWindow?.listen<CharacterSelectionSnapshot>('pet-character-selection', () => {
   void refresh().catch(console.error);

@@ -26,17 +26,36 @@ extern void pet_dock_reset(void);
 + (void)resetPosition:(id)sender { (void)sender; pet_dock_reset(); }
 @end
 
+// Dock menu titles in the app's language. Rust sets them on the main thread at startup
+// and whenever the language changes; AppKit reads them on the main thread.
+static NSString *petDockSettingsTitle = @"Settings…";
+static NSString *petDockShowTitle = @"Show Pet";
+static NSString *petDockDisablePassThroughTitle = @"Disable Click-Through";
+static NSString *petDockResetTitle = @"Reset Position";
+
+static NSString *petDockTitle(const char *title, NSString *fallback) {
+    NSString *text = title ? [NSString stringWithUTF8String:title] : nil;
+    return text ? text : fallback;
+}
+
+void set_pet_dock_titles(const char *settings, const char *show, const char *disablePassThrough, const char *reset) {
+    petDockSettingsTitle = petDockTitle(settings, petDockSettingsTitle);
+    petDockShowTitle = petDockTitle(show, petDockShowTitle);
+    petDockDisablePassThroughTitle = petDockTitle(disablePassThrough, petDockDisablePassThroughTitle);
+    petDockResetTitle = petDockTitle(reset, petDockResetTitle);
+}
+
 // AppKit asks its existing application delegate for this menu on the main thread.
 static NSMenu *petDockMenu(id delegate, SEL command, NSApplication *app) {
     (void)delegate;
     (void)command;
     (void)app;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    [menu addItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:petDockSettingsTitle action:@selector(openSettings:) keyEquivalent:@""].target = PetDockActions.class;
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItemWithTitle:@"Show Pet" action:@selector(showPet:) keyEquivalent:@""].target = PetDockActions.class;
-    [menu addItemWithTitle:@"Disable Click-Through" action:@selector(disablePassThrough:) keyEquivalent:@""].target = PetDockActions.class;
-    [menu addItemWithTitle:@"Reset Position" action:@selector(resetPosition:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:petDockShowTitle action:@selector(showPet:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:petDockDisablePassThroughTitle action:@selector(disablePassThrough:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:petDockResetTitle action:@selector(resetPosition:) keyEquivalent:@""].target = PetDockActions.class;
     return menu;
 }
 

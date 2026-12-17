@@ -1,5 +1,6 @@
 import type { Character, HeadHitArea } from './bearScene';
 import { mix } from './drawUtils';
+import { getLanguage } from './i18n';
 
 export const fishingFrameMs = 90;
 export const fishingEntryFrame = 8;
@@ -168,6 +169,84 @@ const slackingLabelFont = '900 30px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard S
 const slackingJitter: readonly [number, number, number][] = [
   [0, 0, 0],
   [0.8, -0.9, 0.03],
+];
+
+// Chinese: hand-written vector "摸鱼中…" strokes with two jittering frames (same 46×156 vertical box).
+interface MoyuTitleFrame {
+  strokes: Path2D;
+  dots: readonly [number, number][];
+}
+
+const moyuTitleFrames: readonly [MoyuTitleFrame, MoyuTitleFrame] = [
+  {
+    strokes: new Path2D([
+      // 摸: left 扌 (slightly slanted, rounded)
+      'M 8.2 24.4 Q 13.0 23.4 18.2 22.8',
+      'M 13.4 17.5 Q 14.3 30.0 13.4 41.2 Q 12.8 44.2 9.4 41.4',
+      'M 8.5 34.4 Q 13.2 33.0 17.6 31.2',
+      // 摸: right 莫 (slightly crooked, playful)
+      'M 21.4 18.8 Q 29.8 17.6 37.6 18.2',
+      'M 25.4 14.6 Q 26.0 18.0 26.2 21.2',
+      'M 33.8 14.4 Q 33.4 18.0 32.8 21.0',
+      'M 23.0 23.8 Q 30.2 22.6 37.2 23.8 Q 38.0 28.0 36.8 32.6 Q 30.2 33.4 23.6 32.6 Q 22.4 28.2 23.0 23.8 Z',
+      'M 23.6 28.2 Q 30.2 27.5 36.6 28.0',
+      'M 21.8 39.4 Q 29.8 38.4 37.6 39.2',
+      'M 29.8 35.4 Q 28.4 41.2 22.8 45.6',
+      'M 30.4 39.4 Q 33.6 42.4 37.4 44.6',
+
+      // 鱼: chubby ⺈ + slightly puffy 田 + a bottom stroke tilting up to the right
+      'M 19.6 50.8 Q 16.0 54.6 12.2 58.2',
+      'M 18.0 52.8 Q 25.2 51.6 31.2 52.8 Q 29.8 55.8 27.2 58.2',
+      'M 16.4 59.6 Q 25.2 58.0 33.6 59.2 Q 35.0 65.8 33.4 72.4 Q 25.0 73.8 17.2 72.6 Q 15.6 66.0 16.4 59.6 Z',
+      'M 17.2 66.0 Q 25.2 65.0 33.0 65.6',
+      'M 24.8 59.2 Q 25.3 65.8 24.8 72.4',
+      'M 14.5 79.8 Q 26.5 78.6 38.6 77.2',
+
+      // 中: rounded, slightly crooked 口 + gently curved middle stroke
+      'M 15.2 93.4 Q 25.4 92.2 35.2 93.2 Q 36.2 99.6 34.8 105.6 Q 25.0 107.0 16.2 105.8 Q 14.4 99.6 15.2 93.4 Z',
+      'M 24.8 86.5 Q 25.5 100.5 25.0 114.6',
+    ].join(' ')),
+    dots: [
+      [26.0, 121.6],
+      [26.6, 135.0],
+      [27.4, 145.6],
+    ],
+  },
+  {
+    // Odd frame: subtle organic hand-drawn jitter (each stroke offset by 0.6–1.4px with slight curvature changes)
+    strokes: new Path2D([
+      // 摸: left 扌
+      'M 7.8 25.0 Q 13.4 24.0 18.5 23.0',
+      'M 13.9 18.0 Q 14.6 30.8 13.0 41.8 Q 12.2 44.6 9.0 41.8',
+      'M 8.2 35.2 Q 13.0 33.4 17.8 31.8',
+      // 摸: right 莫
+      'M 21.0 19.4 Q 30.2 18.2 38.0 18.8',
+      'M 25.8 15.0 Q 26.2 18.4 25.8 21.8',
+      'M 34.2 14.8 Q 33.6 18.4 33.2 21.6',
+      'M 22.6 24.4 Q 30.6 23.2 37.6 24.2 Q 38.2 28.6 36.4 33.2 Q 29.8 33.8 23.2 33.0 Q 22.2 28.6 22.6 24.4 Z',
+      'M 23.2 28.8 Q 30.0 28.0 36.4 28.6',
+      'M 21.4 40.0 Q 30.2 39.0 38.0 39.8',
+      'M 29.4 36.0 Q 27.8 41.8 22.4 46.2',
+      'M 30.8 40.0 Q 34.0 43.0 37.8 45.2',
+
+      // 鱼
+      'M 19.2 51.4 Q 15.6 55.2 11.8 58.8',
+      'M 18.4 53.4 Q 25.6 52.2 31.6 53.2 Q 30.2 56.4 27.6 58.8',
+      'M 16.0 60.2 Q 25.6 58.6 34.0 59.8 Q 35.2 66.4 33.0 73.0 Q 24.6 74.2 16.8 73.0 Q 15.4 66.6 16.0 60.2 Z',
+      'M 16.8 66.6 Q 25.6 65.6 33.4 66.2',
+      'M 25.2 59.8 Q 24.8 66.4 25.2 73.0',
+      'M 14.0 80.4 Q 26.8 79.0 38.2 77.8',
+
+      // 中
+      'M 14.8 94.0 Q 25.8 92.8 35.6 93.8 Q 36.4 100.2 34.4 106.2 Q 24.6 107.4 15.8 106.2 Q 14.2 100.2 14.8 94.0 Z',
+      'M 25.2 87.2 Q 24.8 101.2 25.4 115.2',
+    ].join(' ')),
+    dots: [
+      [25.6, 122.4],
+      [27.0, 135.6],
+      [27.0, 146.4],
+    ],
+  },
 ];
 
 function positionMirroredArtwork(ctx: CanvasRenderingContext2D, offsetY = 0): void {
@@ -571,6 +650,24 @@ function drawDeskGeometry(ctx: CanvasRenderingContext2D): void {
   ctx.stroke(deskTopLine);
 }
 
+function drawMoyuLayer(
+  ctx: CanvasRenderingContext2D,
+  frame: MoyuTitleFrame,
+  color: string,
+  lineWidth: number,
+  dotRadius: number,
+): void {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke(frame.strokes);
+  for (const [dx, dy] of frame.dots) {
+    ctx.beginPath();
+    ctx.arc(dx, dy, dotRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawMoyuTitle(ctx: CanvasRenderingContext2D, opacity: number, variant: 0 | 1): void {
   if (opacity <= 0.01) return;
   const [jx, jy, jr] = slackingJitter[variant];
@@ -580,6 +677,14 @@ function drawMoyuTitle(ctx: CanvasRenderingContext2D, opacity: number, variant: 
   ctx.globalAlpha *= opacity;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (getLanguage() === 'zh') {
+    // Soft white outline first so it stays readable on dark backgrounds, then the dark-brown handwriting.
+    const frame = moyuTitleFrames[variant];
+    drawMoyuLayer(ctx, frame, '#ffffff', 10.6, 5.7);
+    drawMoyuLayer(ctx, frame, ink, 4.2, 2.7);
+    ctx.restore();
+    return;
+  }
   ctx.font = slackingLabelFont;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

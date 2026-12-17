@@ -1,3 +1,4 @@
+import type { Language } from './i18n';
 import type { Character } from './bearScene';
 import type { CharacterRef, PackSummary } from './characters/types';
 import type { VectorPackData } from './characters/vector/schema';
@@ -33,6 +34,8 @@ export interface PetPreferences {
   restReminder: RestReminderPreferences;
   /** Watch the webcam for the owner (away → slack off / nap, eating / drinking → snack along). */
   cameraPresence?: boolean;
+  /** UI language; missing in settings saved by older versions (English). */
+  language?: Language;
 }
 
 export type PreferenceChange =

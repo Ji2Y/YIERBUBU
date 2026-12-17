@@ -47,6 +47,8 @@ use windows::{
     },
 };
 
+use crate::i18n::{tr, trf};
+
 const CLI_CONFIGURE_ARG: &str = "--game-mode-autostart-task";
 const CLI_CLEANUP_ARG: &str = "--cleanup-game-mode-autostart";
 const CLI_MIGRATE_ARG: &str = "--migrate-game-mode-autostart";
@@ -129,7 +131,7 @@ impl ComGuard {
                 uninitialize: false,
             })
         } else {
-            Err(format!("Failed to initialize COM: {hr}"))
+            Err(trf("Failed to initialize COM: {hr}", &[("hr", &hr)]))
         }
     }
 }
@@ -174,13 +176,17 @@ fn is_valid_sid(sid: &str) -> bool {
 fn current_user_sid() -> Result<String, String> {
     let mut token = Owned::default();
     unsafe {
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut *token)
-            .map_err(|error| format!("Could not get the current user token: {error}"))?;
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut *token).map_err(|error| {
+            trf(
+                "Could not get the current user token: {error}",
+                &[("error", &error)],
+            )
+        })?;
     }
     let mut needed = 0u32;
     let _ = unsafe { GetTokenInformation(*token, TokenUser, None, 0, &mut needed) };
     if needed == 0 {
-        return Err("Could not read the current user SID length.".into());
+        return Err(tr("Could not read the current user SID length.").into());
     }
     let mut buffer = vec![0u8; needed as usize];
     unsafe {
@@ -191,16 +197,29 @@ fn current_user_sid() -> Result<String, String> {
             needed,
             &mut needed,
         )
-        .map_err(|error| format!("Could not read current user info: {error}"))?;
+        .map_err(|error| {
+            trf(
+                "Could not read current user info: {error}",
+                &[("error", &error)],
+            )
+        })?;
     }
     let token_user = unsafe { &*(buffer.as_ptr().cast::<TOKEN_USER>()) };
     let mut wide_sid = PWSTR::null();
     unsafe {
-        ConvertSidToStringSidW(token_user.User.Sid, &mut wide_sid)
-            .map_err(|error| format!("Could not format the current user SID: {error}"))?;
+        ConvertSidToStringSidW(token_user.User.Sid, &mut wide_sid).map_err(|error| {
+            trf(
+                "Could not format the current user SID: {error}",
+                &[("error", &error)],
+            )
+        })?;
     }
-    let sid = unsafe { wide_sid.to_string() }
-        .map_err(|error| format!("Could not decode the current user SID: {error}"));
+    let sid = unsafe { wide_sid.to_string() }.map_err(|error| {
+        trf(
+            "Could not decode the current user SID: {error}",
+            &[("error", &error)],
+        )
+    });
     unsafe {
         let _ = LocalFree(Some(HLOCAL(wide_sid.0.cast())));
     }
@@ -208,16 +227,31 @@ fn current_user_sid() -> Result<String, String> {
 }
 
 fn connect_task_root() -> Result<(ITaskService, ITaskFolder), String> {
-    let service: ITaskService = unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER) }
-        .map_err(|error| format!("Could not connect to Windows Task Scheduler: {error}"))?;
+    let service: ITaskService =
+        unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER) }.map_err(
+            |error| {
+                trf(
+                    "Could not connect to Windows Task Scheduler: {error}",
+                    &[("error", &error)],
+                )
+            },
+        )?;
     let empty = VARIANT::default();
     let root_folder = unsafe {
         service
             .Connect(&empty, &empty, &empty, &empty)
-            .map_err(|error| format!("Could not connect to the local Task Scheduler service: {error}"))?;
-        service
-            .GetFolder(&BSTR::from("\\"))
-            .map_err(|error| format!("Could not open the Task Scheduler root folder: {error}"))?
+            .map_err(|error| {
+                trf(
+                    "Could not connect to the local Task Scheduler service: {error}",
+                    &[("error", &error)],
+                )
+            })?;
+        service.GetFolder(&BSTR::from("\\")).map_err(|error| {
+            trf(
+                "Could not open the Task Scheduler root folder: {error}",
+                &[("error", &error)],
+            )
+        })?
     };
     Ok((service, root_folder))
 }
@@ -240,11 +274,19 @@ fn query_task_state(user_sid: &str) -> Result<TaskState, String> {
                 startup_policy_current: false,
             });
         }
-        Err(error) => return Err(format!("Could not read the game mode autostart task: {error}")),
+        Err(error) => {
+            return Err(trf(
+                "Could not read the game mode autostart task: {error}",
+                &[("error", &error)],
+            ))
+        }
     };
-    let enabled = unsafe { task.Enabled() }
-        .map_err(|error| format!("Could not read the enabled state of the game mode autostart task: {error}"))?
-        != VARIANT_FALSE;
+    let enabled = unsafe { task.Enabled() }.map_err(|error| {
+        trf(
+            "Could not read the enabled state of the game mode autostart task: {error}",
+            &[("error", &error)],
+        )
+    })? != VARIANT_FALSE;
     if !enabled {
         return Ok(TaskState::Disabled);
     }
@@ -295,107 +337,235 @@ fn build_task_definition(
     exe_path: &Path,
     retry: Option<u8>,
 ) -> Result<ITaskDefinition, String> {
-    let exe_str = exe_path
-        .to_str()
-        .ok_or_else(|| "The current executable path contains unsupported characters.".to_string())?;
+    let exe_str = exe_path.to_str().ok_or_else(|| {
+        tr("The current executable path contains unsupported characters.").to_string()
+    })?;
     let definition = unsafe {
-        service
-            .NewTask(0)
-            .map_err(|error| format!("Could not create the task definition: {error}"))?
+        service.NewTask(0).map_err(|error| {
+            trf(
+                "Could not create the task definition: {error}",
+                &[("error", &error)],
+            )
+        })?
     };
 
     unsafe {
-        let reg_info = definition
-            .RegistrationInfo()
-            .map_err(|error| format!("Could not read task registration info: {error}"))?;
+        let reg_info = definition.RegistrationInfo().map_err(|error| {
+            trf(
+                "Could not read task registration info: {error}",
+                &[("error", &error)],
+            )
+        })?;
         reg_info
             .SetAuthor(&BSTR::from("YIERBUBU"))
-            .map_err(|error| format!("Could not set the task author: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the task author: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         reg_info
-            .SetDescription(&BSTR::from("Launch YIERBUBU at login in game mode (as administrator)"))
-            .map_err(|error| format!("Could not set the task description: {error}"))?;
+            .SetDescription(&BSTR::from(
+                "Launch YIERBUBU at login in game mode (as administrator)",
+            ))
+            .map_err(|error| {
+                trf(
+                    "Could not set the task description: {error}",
+                    &[("error", &error)],
+                )
+            })?;
 
-        let principal = definition
-            .Principal()
-            .map_err(|error| format!("Could not read task principal settings: {error}"))?;
-        principal
-            .SetId(&BSTR::from("Author"))
-            .map_err(|error| format!("Could not set the task principal ID: {error}"))?;
+        let principal = definition.Principal().map_err(|error| {
+            trf(
+                "Could not read task principal settings: {error}",
+                &[("error", &error)],
+            )
+        })?;
+        principal.SetId(&BSTR::from("Author")).map_err(|error| {
+            trf(
+                "Could not set the task principal ID: {error}",
+                &[("error", &error)],
+            )
+        })?;
         principal
             .SetUserId(&BSTR::from(user_sid))
-            .map_err(|error| format!("Could not set the task user: {error}"))?;
+            .map_err(|error| trf("Could not set the task user: {error}", &[("error", &error)]))?;
         principal
             .SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN)
-            .map_err(|error| format!("Could not set the task logon type: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the task logon type: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         principal
             .SetRunLevel(TASK_RUNLEVEL_HIGHEST)
-            .map_err(|error| format!("Could not set run with highest privileges: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set run with highest privileges: {error}",
+                    &[("error", &error)],
+                )
+            })?;
 
-        let settings = definition
-            .Settings()
-            .map_err(|error| format!("Could not read task run settings: {error}"))?;
+        let settings = definition.Settings().map_err(|error| {
+            trf(
+                "Could not read task run settings: {error}",
+                &[("error", &error)],
+            )
+        })?;
         settings
             .SetEnabled(VARIANT_TRUE)
-            .map_err(|error| format!("Could not enable the task: {error}"))?;
+            .map_err(|error| trf("Could not enable the task: {error}", &[("error", &error)]))?;
         settings
             .SetDisallowStartIfOnBatteries(VARIANT_FALSE)
-            .map_err(|error| format!("Could not set the on-battery policy: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the on-battery policy: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         settings
             .SetStopIfGoingOnBatteries(VARIANT_FALSE)
-            .map_err(|error| format!("Could not set the switch-to-battery policy: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the switch-to-battery policy: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         settings
-            .SetAllowDemandStart(if retry.is_some() { VARIANT_FALSE } else { VARIANT_TRUE })
-            .map_err(|error| format!("Could not set manual run permission: {error}"))?;
+            .SetAllowDemandStart(if retry.is_some() {
+                VARIANT_FALSE
+            } else {
+                VARIANT_TRUE
+            })
+            .map_err(|error| {
+                trf(
+                    "Could not set manual run permission: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         settings
             .SetStartWhenAvailable(VARIANT_FALSE)
-            .map_err(|error| format!("Could not set the missed-trigger policy: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the missed-trigger policy: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         settings
             .SetExecutionTimeLimit(&BSTR::from("PT0S"))
-            .map_err(|error| format!("Could not remove the task time limit: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not remove the task time limit: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         settings
             .SetMultipleInstances(TASK_INSTANCES_IGNORE_NEW)
-            .map_err(|error| format!("Could not set the single-instance policy: {error}"))?;
-        let triggers = definition.Triggers().map_err(|error| format!("Could not read the task trigger collection: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not set the single-instance policy: {error}",
+                    &[("error", &error)],
+                )
+            })?;
+        let triggers = definition.Triggers().map_err(|error| {
+            trf(
+                "Could not read the task trigger collection: {error}",
+                &[("error", &error)],
+            )
+        })?;
         if retry.is_some() {
             let trigger: IRegistrationTrigger = triggers.Create(TASK_TRIGGER_REGISTRATION)
                 .and_then(|trigger| trigger.cast())
-                .map_err(|error| format!("Could not create the startup retry trigger: {error}"))?;
-            trigger.SetDelay(&BSTR::from(RESTART_INTERVAL))
-                .map_err(|error| format!("Could not set the startup retry delay: {error}"))?;
+                .map_err(|error| {
+                    trf(
+                        "Could not create the startup retry trigger: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
+            trigger
+                .SetDelay(&BSTR::from(RESTART_INTERVAL))
+                .map_err(|error| {
+                    trf(
+                        "Could not set the startup retry delay: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
         } else {
             settings.SetRestartCount(i32::from(MAX_STARTUP_RETRIES))
                 .and_then(|_| settings.SetRestartInterval(&BSTR::from(RESTART_INTERVAL)))
-                .map_err(|error| format!("Could not set the task failure restart policy: {error}"))?;
-            let trigger: ILogonTrigger = triggers.Create(TASK_TRIGGER_LOGON)
+                .map_err(|error| {
+                    trf(
+                        "Could not set the task failure restart policy: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
+            let trigger: ILogonTrigger = triggers
+                .Create(TASK_TRIGGER_LOGON)
                 .and_then(|trigger| trigger.cast())
-                .map_err(|error| format!("Could not create the logon trigger: {error}"))?;
-            trigger.SetUserId(&BSTR::from(user_sid))
+                .map_err(|error| {
+                    trf(
+                        "Could not create the logon trigger: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
+            trigger
+                .SetUserId(&BSTR::from(user_sid))
                 .and_then(|_| trigger.SetDelay(&BSTR::from(LOGON_DELAY)))
-                .map_err(|error| format!("Could not set the logon trigger condition: {error}"))?;
+                .map_err(|error| {
+                    trf(
+                        "Could not set the logon trigger condition: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
         }
 
-        let actions = definition
-            .Actions()
-            .map_err(|error| format!("Could not read the task action collection: {error}"))?;
+        let actions = definition.Actions().map_err(|error| {
+            trf(
+                "Could not read the task action collection: {error}",
+                &[("error", &error)],
+            )
+        })?;
         let action: IExecAction = actions
             .Create(TASK_ACTION_EXEC)
-            .map_err(|error| format!("Could not create the launch action: {error}"))?
+            .map_err(|error| {
+                trf(
+                    "Could not create the launch action: {error}",
+                    &[("error", &error)],
+                )
+            })?
             .cast()
-            .map_err(|error| format!("Could not convert the launch action: {error}"))?;
-        action
-            .SetPath(&BSTR::from(exe_str))
-            .map_err(|error| format!("Could not set the launch program path: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not convert the launch action: {error}",
+                    &[("error", &error)],
+                )
+            })?;
+        action.SetPath(&BSTR::from(exe_str)).map_err(|error| {
+            trf(
+                "Could not set the launch program path: {error}",
+                &[("error", &error)],
+            )
+        })?;
         let args = match retry {
             Some(attempt) => format!("{TASK_LAUNCH_ARG} {attempt}"),
             None => TASK_LAUNCH_ARG.to_string(),
         };
-        action
-            .SetArguments(&BSTR::from(args))
-            .map_err(|error| format!("Could not set the task launch arguments: {error}"))?;
+        action.SetArguments(&BSTR::from(args)).map_err(|error| {
+            trf(
+                "Could not set the task launch arguments: {error}",
+                &[("error", &error)],
+            )
+        })?;
         if let Some(dir) = exe_path.parent().and_then(Path::to_str) {
             action
                 .SetWorkingDirectory(&BSTR::from(dir))
-                .map_err(|error| format!("Could not set the working directory: {error}"))?;
+                .map_err(|error| {
+                    trf(
+                        "Could not set the working directory: {error}",
+                        &[("error", &error)],
+                    )
+                })?;
         }
     }
     Ok(definition)
@@ -438,7 +608,12 @@ fn register_task_with_retry(
                 TASK_LOGON_INTERACTIVE_TOKEN,
                 &sddl,
             )
-            .map_err(|error| format!("Could not register the game mode autostart task: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not register the game mode autostart task: {error}",
+                    &[("error", &error)],
+                )
+            })?;
     }
 
     Ok(())
@@ -459,7 +634,10 @@ fn delete_named_task(root_folder: &ITaskFolder, name: &str) -> Result<(), String
     match unsafe { root_folder.DeleteTask(&BSTR::from(name), 0) } {
         Ok(()) => Ok(()),
         Err(error) if is_not_found_error(&error) => Ok(()),
-        Err(error) => Err(format!("Could not delete the game mode autostart task: {error}")),
+        Err(error) => Err(trf(
+            "Could not delete the game mode autostart task: {error}",
+            &[("error", &error)],
+        )),
     }
 }
 
@@ -483,7 +661,12 @@ pub fn schedule_startup_retry(attempt: u8) -> Result<(), String> {
     if !matches!(query_task_state(&user_sid)?, TaskState::Enabled { .. }) {
         return Ok(());
     }
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     register_task_with_retry(&user_sid, &exe, TASK_CREATE_OR_UPDATE, Some(attempt))?;
     crate::game_mode::log_startup("game-mode autostart retry", format_args!("attempt={attempt} delay={RESTART_INTERVAL}"));
     Ok(())
@@ -492,7 +675,12 @@ pub fn schedule_startup_retry(attempt: u8) -> Result<(), String> {
 fn apply_elevated_task_action(action: TaskAction, user_sid: &str) -> Result<(), String> {
     match action {
         TaskAction::Enable => {
-            let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+            let exe = env::current_exe().map_err(|error| {
+                trf(
+                    "Could not locate the YIERBUBU executable: {error}",
+                    &[("error", &error)],
+                )
+            })?;
             register_task(user_sid, &exe, TASK_CREATE_OR_UPDATE)
         }
         TaskAction::Disable => delete_task(user_sid),
@@ -500,7 +688,12 @@ fn apply_elevated_task_action(action: TaskAction, user_sid: &str) -> Result<(), 
 }
 
 fn migrate_elevated_task(user_sid: &str) -> Result<(), String> {
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     if query_task_state(user_sid)?.needs_migration(&exe) {
         // If the task was removed since it was queried, an update must not recreate it.
         register_task(user_sid, &exe, TASK_UPDATE)?;
@@ -513,7 +706,12 @@ fn run_elevated_task_action(owner: HWND, action: TaskAction, user_sid: &str) -> 
     if crate::game_mode::is_elevated() {
         return apply_elevated_task_action(action, user_sid);
     }
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     let action_arg = match action {
         TaskAction::Enable => "enable",
         TaskAction::Disable => "disable",
@@ -535,33 +733,56 @@ fn run_elevated_task_action(owner: HWND, action: TaskAction, user_sid: &str) -> 
         ..Default::default()
     };
 
-    let _com = ComGuard::init().map_err(|error| format!("Could not request Windows administrator permission: {error}"))?;
+    let _com = ComGuard::init().map_err(|error| {
+        trf(
+            "Could not request Windows administrator permission: {error}",
+            &[("error", &error)],
+        )
+    })?;
     unsafe { ShellExecuteExW(&mut launch) }.map_err(|error| {
         if error.code() == ERROR_CANCELLED.to_hresult() {
-            "Administrator authorization was canceled.".to_string()
+            tr("Administrator authorization was canceled.").to_string()
         } else {
-            format!("Could not request Windows administrator permission: {error}")
+            trf(
+                "Could not request Windows administrator permission: {error}",
+                &[("error", &error)],
+            )
         }
     })?;
 
     if launch.hProcess.is_invalid() {
-        return Err("Could not wait for the administrator operation to finish.".into());
+        return Err(tr("Could not wait for the administrator operation to finish.").into());
     }
     let process = unsafe { Owned::new(launch.hProcess) };
     match unsafe { WaitForSingleObject(*process, 30_000) } {
         WAIT_OBJECT_0 => {}
-        WAIT_TIMEOUT => return Err("Updating game mode autostart timed out. Please try again.".into()),
-        _ => return Err(format!("Failed while waiting for the administrator operation: {}", io::Error::last_os_error())),
+        WAIT_TIMEOUT => {
+            return Err(tr("Updating game mode autostart timed out. Please try again.").into())
+        }
+        _ => {
+            return Err(trf(
+                "Failed while waiting for the administrator operation: {error}",
+                &[("error", &io::Error::last_os_error())],
+            ))
+        }
     }
     let mut exit_code = 1u32;
     unsafe {
-        GetExitCodeProcess(*process, &mut exit_code)
-            .map_err(|error| format!("Could not read the administrator operation result: {error}"))?;
+        GetExitCodeProcess(*process, &mut exit_code).map_err(|error| {
+            trf(
+                "Could not read the administrator operation result: {error}",
+                &[("error", &error)],
+            )
+        })?;
     }
     if exit_code != 0 {
         return Err(match action {
-            TaskAction::Enable => "Failed to register the game mode autostart task. Please try again.".into(),
-            TaskAction::Disable => "Failed to remove the game mode autostart task. Please try again.".into(),
+            TaskAction::Enable => {
+                tr("Failed to register the game mode autostart task. Please try again.").into()
+            }
+            TaskAction::Disable => {
+                tr("Failed to remove the game mode autostart task. Please try again.").into()
+            }
         });
     }
     Ok(())
@@ -696,7 +917,12 @@ fn is_registry_autostart_enabled() -> bool {
 }
 
 fn enable_hkcu_autostart() -> Result<(), String> {
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     let command = format!("\"{}\"", exe.display());
     let wide: Vec<u16> = command.encode_utf16().chain([0]).collect();
     let bytes = unsafe {
@@ -717,13 +943,23 @@ fn enable_hkcu_autostart() -> Result<(), String> {
             None,
         )
         .ok()
-        .map_err(|error| format!("Could not write the launch-at-login registry entry: {error}"))?;
+        .map_err(|error| {
+            trf(
+                "Could not write the launch-at-login registry entry: {error}",
+                &[("error", &error)],
+            )
+        })?;
     }
     let _guard = RegKeyGuard(hkey);
     unsafe {
         RegSetValueExW(hkey, REG_VALUE_NAME, Some(0), REG_SZ, Some(bytes))
             .ok()
-            .map_err(|error| format!("Could not save the launch-at-login entry: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not save the launch-at-login entry: {error}",
+                    &[("error", &error)],
+                )
+            })?;
     }
 
     // Re-enable in StartupApproved if the user previously disabled it via Task Manager.
@@ -759,16 +995,23 @@ fn delete_run_value(root: HKEY) -> Result<(), String> {
     if open == ERROR_FILE_NOT_FOUND || open == ERROR_PATH_NOT_FOUND {
         return Ok(());
     }
-    open.ok()
-        .map_err(|error| format!("Could not open the launch-at-login registry key: {error}"))?;
+    open.ok().map_err(|error| {
+        trf(
+            "Could not open the launch-at-login registry key: {error}",
+            &[("error", &error)],
+        )
+    })?;
     let _guard = RegKeyGuard(hkey);
     let delete = unsafe { RegDeleteValueW(hkey, REG_VALUE_NAME) };
     if delete == ERROR_FILE_NOT_FOUND || delete == ERROR_PATH_NOT_FOUND {
         return Ok(());
     }
-    delete
-        .ok()
-        .map_err(|error| format!("Could not remove the launch-at-login entry: {error}"))
+    delete.ok().map_err(|error| {
+        trf(
+            "Could not remove the launch-at-login entry: {error}",
+            &[("error", &error)],
+        )
+    })
 }
 
 pub fn current_state() -> WindowsAutostartState {
@@ -788,7 +1031,12 @@ fn migrate_after_install() -> Result<(), String> {
     if crate::game_mode::is_elevated() {
         return migrate_elevated_task(&user_sid);
     }
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     if query_task_state(&user_sid)?.needs_migration(&exe) {
         // Never prompt for UAC inside the installer's blocking ExecWait: a windowless
         // child calling ShellExecuteExW("runas") with HWND=NULL can leave the UAC prompt

@@ -160,6 +160,10 @@ While a requested action plays, the foreground app still receives keyboard and m
 
 Turn it on under "Settings → Rest Reminder". The default interval is 30 minutes, with two strategies: "Only if no slacking-off action triggered (slacking off / phone peeking resets the timer)" and "Remind at the set time". When the time comes, the pet rubs its face and shows "Time for a break", then after 3 seconds a "Click me to stretch" bubble pops up; click it within 60 seconds to stretch together, or it dismisses itself on timeout.
 
+### 🌐 Language: English / 简体中文
+
+**Settings → Appearance → Language** switches the whole app between English and Simplified Chinese (the original upstream wording) without restarting: pet, pet menu, Settings, update window, tray / Dock / context menus, and the hand-drawn signs on the canvas (e.g. "Bye!" ↔ 下班, "Slacking…" ↔ 摸鱼中…, "BREAK" ↔ 休息时间到). macOS permission prompts follow the system language.
+
 ### 📷 Camera Presence (Beta, off by default)
 
 Turn on **Settings → Camera Presence → "Notice me with the camera"** and the pet keeps an eye out for you through the webcam:
@@ -168,13 +172,14 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | --- | --- |
 | **You leave the desk** (no face or person for ~12 s) | Stops copying your keyboard & mouse and starts slacking off right away (swivel-chair fishing / sneaking a look at the phone, or a nap late at night) |
 | **You stay away ~3 minutes** | Falls asleep at the desk |
-| **You come back while it is slacking** | Gets back to work |
+| **You come back while it is slacking** | Keeps slacking for 3 seconds (your typing is ignored), then realises it is being watched — breaks a sweat and scrambles back to work |
 | **You come back while it is asleep** | Keeps sleeping — typing and moving the mouse won't wake it. **Click the pet** to wake it up (this applies to every nap while the feature is on) |
+| **You doze off at the desk** (eyes closed for ~8 s) | Falls asleep with you, and stays asleep when you wake up until you click it |
 | **You eat or drink** (a cup, bottle or food near your mouth) | Plays along for at least one full loop: cup / glass → hot tea, bottle → bubble tea, bowl / fork / spoon → cup noodles, other food → drumstick. It repeats while you keep going |
 
-Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (BlazeFace + EfficientDet-Lite0, bundled in the app — no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
+Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (Face Landmarker with eye-blink scores + EfficientDet-Lite0, bundled in the app — no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
 
-**Trying it without a webcam:** run `npm run tauri:dev` (or `npm run dev` and open `http://127.0.0.1:1420/?camera=sim`), then in the pet window's devtools console use `petPresence.away()`, `petPresence.back()`, `petPresence.snack('cup')` / `petPresence.snack('sandwich')`, `petPresence.touch()` and `petPresence.state()`. With `?camera=sim` the feature is faked as on, so naps lock without a camera.
+**Trying it without a webcam:** run `npm run tauri:dev` (or `npm run dev` and open `http://127.0.0.1:1420/?camera=sim`), then in the pet window's devtools console use `petPresence.away()`, `petPresence.back()`, `petPresence.snack('cup')` / `petPresence.snack('sandwich')`, `petPresence.sleep()` / `petPresence.wake()` (you dozing off / waking up), `petPresence.touch()` and `petPresence.state()`. With `?camera=sim` the feature is faked as on, so naps lock without a camera.
 
 ---
 

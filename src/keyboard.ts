@@ -1,4 +1,5 @@
 import { fillRoundRect } from './drawUtils';
+import { getLanguage, type Language } from './i18n';
 import { resolveDeviceTheme, type DeviceThemeInput } from './characters/deviceTheme';
 import type { DeviceThemePreset } from './characters/types';
 
@@ -498,8 +499,13 @@ function roundedBox(
   }
 }
 
+/** The legend printed on a keycap in the current language (only the space bar has a Chinese legend). */
+export function keyLabelText(key: { label: string; code: string }): string {
+  return key.code === 'Space' && getLanguage() === 'zh' ? '空格' : key.label;
+}
+
 function keyFontSize(key: KeyPlacement): number {
-  const length = key.label.length;
+  const length = keyLabelText(key).length;
   if (length <= 1) return 12;
   if (key.width >= 34) return 9;
   if (length === 2) return 10;
@@ -545,10 +551,10 @@ function drawKeycap(
     ctx.save();
     ctx.translate(labelX, labelY);
     ctx.rotate(Math.PI);
-    ctx.fillText(key.label, 0, 0.5, maxWidth);
+    ctx.fillText(keyLabelText(key), 0, 0.5, maxWidth);
     ctx.restore();
   } else {
-    ctx.fillText(key.label, labelX, labelY + 0.5, maxWidth);
+    ctx.fillText(keyLabelText(key), labelX, labelY + 0.5, maxWidth);
   }
 }
 
@@ -626,7 +632,7 @@ function labelBounds(
   const cx = x + key.width / 2;
   const cy = y + key.height / 2;
   ctx.font = keyFont(key);
-  const text = ctx.measureText(key.label);
+  const text = ctx.measureText(keyLabelText(key));
   const rx = Math.max(text.actualBoundingBoxLeft, text.actualBoundingBoxRight) + 1;
   const ry = Math.max(text.actualBoundingBoxAscent, text.actualBoundingBoxDescent) + 1.5;
   if (!Number.isFinite(rx + ry)) return box;
@@ -721,6 +727,7 @@ interface KeyboardLayer {
   bitmap: HTMLCanvasElement;
   theme: DeviceThemePreset;
   layout: KeyboardLayout;
+  language: Language;
   devicesFacePet: boolean;
   scaleX: number;
   scaleY: number;
@@ -988,7 +995,8 @@ function getKeyboardLayer(
   if (transform.a <= 0 || transform.d <= 0 || transform.b || transform.c ||
       transform.e || transform.f || !width || !height) return;
   let cached = keyboardLayer;
-  if (!cached || cached.theme !== theme || cached.layout !== layout ||
+  const language = getLanguage();
+  if (!cached || cached.theme !== theme || cached.layout !== layout || cached.language !== language ||
       cached.devicesFacePet !== devicesFacePet || cached.scaleX !== transform.a || cached.scaleY !== transform.d ||
       cached.width !== width || cached.height !== height) {
     releaseKeyboardLayer();
@@ -1022,7 +1030,7 @@ function getKeyboardLayer(
     }
     source.restore();
     cached = {
-      bitmap, theme, layout, devicesFacePet, scaleX: transform.a, scaleY: transform.d,
+      bitmap, theme, layout, language, devicesFacePet, scaleX: transform.a, scaleY: transform.d,
       scratch, width, height, originX, originY, bounds, starts, neighbours,
       marked: new Uint8Array(bounds.length), dirty: [], opaque: false, scratchContent: null,
       region: { left: 0, top: 0, right: 0, bottom: 0 }, packedWidth: 0, packedHeight: 0,

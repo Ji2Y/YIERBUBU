@@ -1,6 +1,8 @@
 // The pet window owns the camera; the settings window only shows what it is doing.
 // Both pages share an origin, so the status travels through localStorage (+ `storage` events).
 
+import { t } from '../i18n';
+
 export type CameraStatus = 'off' | 'starting' | 'watching' | 'unsupported' | 'denied' | 'error';
 
 export interface CameraStatusSnapshot {
@@ -32,22 +34,26 @@ export function readCameraStatus(): CameraStatusSnapshot | null {
   }
 }
 
+/**
+ * Text for the settings window, in its current language. The published `detail` / `mood` are
+ * English (dictionary keys); unknown text, such as a raw browser error message, is shown as is.
+ */
 export function describeCameraStatus(snapshot: CameraStatusSnapshot | null): { text: string; error: boolean } {
   if (!snapshot) return { text: '', error: false };
   switch (snapshot.status) {
     case 'off':
       return { text: '', error: false };
     case 'starting':
-      return { text: 'Starting the camera…', error: false };
+      return { text: t('Starting the camera…'), error: false };
     case 'watching': {
-      const where = snapshot.present === false ? 'You seem to be away.' : 'You are at your desk.';
-      return { text: snapshot.mood ? `${where} ${snapshot.mood}` : where, error: false };
+      const where = t(snapshot.present === false ? 'You seem to be away.' : 'You are at your desk.');
+      return { text: snapshot.mood ? t('{where} {mood}', { where, mood: t(snapshot.mood) }) : where, error: false };
     }
     case 'unsupported':
-      return { text: snapshot.detail ?? 'The camera is not available here.', error: true };
+      return { text: t(snapshot.detail ?? 'The camera is not available here.'), error: true };
     case 'denied':
-      return { text: snapshot.detail ?? 'Camera access was denied.', error: true };
+      return { text: t(snapshot.detail ?? 'Camera access was denied.'), error: true };
     case 'error':
-      return { text: snapshot.detail ?? 'The camera stopped working.', error: true };
+      return { text: t(snapshot.detail ?? 'The camera stopped working.'), error: true };
   }
 }

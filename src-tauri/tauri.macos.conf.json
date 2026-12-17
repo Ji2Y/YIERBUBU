@@ -14,7 +14,10 @@
     "macOS": {
       "signingIdentity": "-",
       "hardenedRuntime": false,
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "files": {
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "./macos/zh-Hans.lproj/InfoPlist.strings"
+      }
     }
   }
 }

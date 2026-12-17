@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::i18n::{tr, trf};
 use super::{
     archive::read_ybpack_file,
     validator::{is_builtin_pack_id, is_valid_model_path, is_valid_pack_id, validate_vector_pack},
@@ -126,7 +127,7 @@ impl CharacterPackStore {
                 PackError::single(
                     "ERR_STORE_CORRUPT",
                     "index.json",
-                    format!("Installed pack index is corrupted: {err}"),
+                    trf("Installed pack index is corrupted: {err}", &[("err", &err)]),
                 )
             }),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(PackIndex {
@@ -136,7 +137,7 @@ impl CharacterPackStore {
             Err(err) => Err(PackError::single(
                 "ERR_STORE_IO",
                 "index.json",
-                format!("Failed to read pack index: {err}"),
+                trf("Failed to read pack index: {err}", &[("err", &err)]),
             )),
         }
     }
@@ -146,14 +147,14 @@ impl CharacterPackStore {
             PackError::single(
                 "ERR_STORE_IO",
                 "index.json",
-                format!("Failed to serialize pack index: {err}"),
+                trf("Failed to serialize pack index: {err}", &[("err", &err)]),
             )
         })?;
         write_file_atomic(&self.index_path(), &bytes).map_err(|err| {
             PackError::single(
                 "ERR_STORE_IO",
                 "index.json",
-                format!("Failed to write pack index: {err}"),
+                trf("Failed to write pack index: {err}", &[("err", &err)]),
             )
         })
     }
@@ -177,7 +178,7 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_RESERVED_PACK_ID",
                 "manifest.id",
-                "Cannot install pack using reserved builtin. namespace",
+                tr("Cannot install pack using reserved builtin. namespace"),
             ));
         }
 
@@ -186,7 +187,7 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_DUPLICATE_PACK_ID",
                 "manifest.id",
-                format!("Character pack \"{pack_id}\" is already installed. Switch away from it and uninstall the old version before importing again"),
+                trf("Character pack \"{pack_id}\" is already installed. Switch away from it and uninstall the old version before importing again", &[("pack_id", &pack_id)]),
             ));
         }
 
@@ -196,7 +197,10 @@ impl CharacterPackStore {
             PackError::single(
                 "ERR_STORE_IO",
                 "packs",
-                format!("Failed to create pack storage directory: {err}"),
+                trf(
+                    "Failed to create pack storage directory: {err}",
+                    &[("err", &err)],
+                ),
             )
         })?;
 
@@ -205,14 +209,18 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_STORE_CONFLICT",
                 "packs",
-                "Pack directory already exists or is referenced by another pack",
+                tr("Pack directory already exists or is referenced by another pack"),
             ));
         }
 
         let staging_dir = packs_dir.join(format!("{}{}", next_temp_suffix(), &dir_name));
         let write_result = (|| -> Result<(), PackError> {
             fs::create_dir_all(staging_dir.join("characters")).map_err(|err| {
-                PackError::single("ERR_STORE_IO", "staging", format!("Stage mkdir failed: {err}"))
+                PackError::single(
+                    "ERR_STORE_IO",
+                    "staging",
+                    trf("Stage mkdir failed: {err}", &[("err", &err)]),
+                )
             })?;
 
             let manifest_bytes = serde_json::to_vec(&payload.manifest).map_err(|err| {
@@ -239,7 +247,10 @@ impl CharacterPackStore {
                 PackError::single(
                     "ERR_STORE_IO",
                     "packs",
-                    format!("Failed to finalize installed pack directory: {err}"),
+                    trf(
+                        "Failed to finalize installed pack directory: {err}",
+                        &[("err", &err)],
+                    ),
                 )
             })?;
 
@@ -272,7 +283,7 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_INVALID_PACK_ID",
                 "packId",
-                format!("Invalid pack id \"{pack_id}\""),
+                trf("Invalid pack id \"{pack_id}\"", &[("pack_id", &pack_id)]),
             ));
         }
         let index = self.read_index()?;
@@ -280,14 +291,17 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_PACK_NOT_FOUND",
                 "packId",
-                format!("Character pack \"{pack_id}\" is not installed"),
+                trf(
+                    "Character pack \"{pack_id}\" is not installed",
+                    &[("pack_id", &pack_id)],
+                ),
             ));
         };
         if !owns_dir(pack_id, &entry.dir_name) {
             return Err(PackError::single(
                 "ERR_STORE_CORRUPT",
                 "index.json",
-                "Installed pack directory entry is invalid",
+                tr("Installed pack directory entry is invalid"),
             ));
         }
 
@@ -296,14 +310,20 @@ impl CharacterPackStore {
             PackError::single(
                 "ERR_PACK_CORRUPT",
                 "manifest.json",
-                format!("Installed pack manifest missing or unreadable: {err}"),
+                trf(
+                    "Installed pack manifest missing or unreadable: {err}",
+                    &[("err", &err)],
+                ),
             )
         })?;
         let manifest: Value = serde_json::from_slice(&manifest_bytes).map_err(|err| {
             PackError::single(
                 "ERR_PACK_CORRUPT",
                 "manifest.json",
-                format!("Installed pack manifest JSON corrupted: {err}"),
+                trf(
+                    "Installed pack manifest JSON corrupted: {err}",
+                    &[("err", &err)],
+                ),
             )
         })?;
 
@@ -316,14 +336,20 @@ impl CharacterPackStore {
                             PackError::single(
                                 "ERR_PACK_CORRUPT",
                                 rel,
-                                format!("Installed pack model {rel} missing or unreadable: {err}"),
+                                trf(
+                                    "Installed pack model {rel} missing or unreadable: {err}",
+                                    &[("rel", &rel), ("err", &err)],
+                                ),
                             )
                         })?;
                         let model: Value = serde_json::from_slice(&bytes).map_err(|err| {
                             PackError::single(
                                 "ERR_PACK_CORRUPT",
                                 rel,
-                                format!("Installed pack model {rel} JSON corrupted: {err}"),
+                                trf(
+                                    "Installed pack model {rel} JSON corrupted: {err}",
+                                    &[("rel", &rel), ("err", &err)],
+                                ),
                             )
                         })?;
                         models.insert(rel.to_string(), model);
@@ -338,7 +364,7 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_PACK_CORRUPT",
                 "manifest.id",
-                "Installed pack manifest ID does not match index record",
+                tr("Installed pack manifest ID does not match index record"),
             ));
         }
         Ok(payload)
@@ -354,21 +380,21 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_INVALID_PACK_ID",
                 "packId",
-                format!("Invalid pack id \"{pack_id}\""),
+                trf("Invalid pack id \"{pack_id}\"", &[("pack_id", &pack_id)]),
             ));
         }
         if is_builtin_pack_id(pack_id) {
             return Err(PackError::single(
                 "ERR_CANNOT_UNINSTALL_BUILTIN",
                 "packId",
-                "Built-in character packs cannot be uninstalled",
+                tr("Built-in character packs cannot be uninstalled"),
             ));
         }
         if active_selection.pack_id == pack_id {
             return Err(PackError::single(
                 "ERR_PACK_IN_USE",
                 "packId",
-                "Switch to another character pack before uninstalling the current one",
+                tr("Switch to another character pack before uninstalling the current one"),
             ));
         }
 
@@ -377,14 +403,17 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_PACK_NOT_FOUND",
                 "packId",
-                format!("Character pack \"{pack_id}\" is not installed"),
+                trf(
+                    "Character pack \"{pack_id}\" is not installed",
+                    &[("pack_id", &pack_id)],
+                ),
             ));
         };
         if !owns_dir(pack_id, &entry.dir_name) {
             return Err(PackError::single(
                 "ERR_STORE_CORRUPT",
                 "index.json",
-                "Invalid pack directory record",
+                tr("Invalid pack directory record"),
             ));
         }
 
@@ -399,7 +428,7 @@ impl CharacterPackStore {
                 PackError::single(
                     "ERR_STORE_IO",
                     "packs",
-                    format!("Failed to remove pack files: {err}"),
+                    trf("Failed to remove pack files: {err}", &[("err", &err)]),
                 )
             })?;
         }

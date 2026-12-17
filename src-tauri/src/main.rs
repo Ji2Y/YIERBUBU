@@ -4,6 +4,7 @@ use tauri::Manager;
 
 mod character_packs;
 mod desktop;
+mod i18n;
 #[cfg(target_os = "linux")]
 mod linux_presentation;
 #[cfg(target_os = "macos")]

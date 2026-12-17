@@ -30,6 +30,8 @@ use windows::{
     },
 };
 
+use crate::i18n::{tr, trf};
+
 const RESTART_ARG: &str = "--game-mode-restart-from";
 const NO_SCHEDULED_ATTEMPT: u8 = u8::MAX;
 static RESTARTING: AtomicBool = AtomicBool::new(false);
@@ -187,22 +189,21 @@ fn startup_hresult(error: &(dyn Error + 'static)) -> Option<HRESULT> {
 #[tauri::command]
 pub async fn restart_in_game_mode(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "settings" {
-        return Err("Enable game mode from the pet's Settings.".into());
+        return Err(tr("Enable game mode from the pet's Settings.").into());
     }
     if is_elevated() {
-        return Err("Game mode is already enabled.".into());
+        return Err(tr("Game mode is already enabled.").into());
     }
     if RESTARTING.swap(true, Ordering::Relaxed) {
-        return Err("YIERBUBU is restarting.".into());
+        return Err(tr("YIERBUBU is restarting.").into());
     }
 
     let app = window.app_handle().clone();
-    let launched = async_runtime::spawn_blocking(move || {
-        launch_elevated(window.hwnd().unwrap_or_default())
-    })
-    .await
-    .map_err(|error| format!("Could not restart YIERBUBU: {error}"))
-    .and_then(|result| result);
+    let launched =
+        async_runtime::spawn_blocking(move || launch_elevated(window.hwnd().unwrap_or_default()))
+            .await
+            .map_err(|error| trf("Could not restart YIERBUBU: {error}", &[("error", &error)]))
+            .and_then(|result| result);
     if launched.is_ok() {
         app.exit(0);
     } else {
@@ -212,7 +213,12 @@ pub async fn restart_in_game_mode(window: WebviewWindow) -> Result<(), String> {
 }
 
 fn launch_elevated(owner: HWND) -> Result<(), String> {
-    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
+    let exe = env::current_exe().map_err(|error| {
+        trf(
+            "Could not locate the YIERBUBU executable: {error}",
+            &[("error", &error)],
+        )
+    })?;
     let file: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
     let args: Vec<_> = format!("{RESTART_ARG} {}", std::process::id())
         .encode_utf16()
@@ -231,16 +237,24 @@ fn launch_elevated(owner: HWND) -> Result<(), String> {
     let result = unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
             .ok()
-            .map_err(|error| format!("Could not request Windows administrator permission: {error}"))?;
+            .map_err(|error| {
+                trf(
+                    "Could not request Windows administrator permission: {error}",
+                    &[("error", &error)],
+                )
+            })?;
         let result = ShellExecuteExW(&mut launch);
         CoUninitialize();
         result
     };
     result.map_err(|error| {
         if error.code() == ERROR_CANCELLED.to_hresult() {
-            "Administrator authorization was canceled.".into()
+            tr("Administrator authorization was canceled.").into()
         } else {
-            format!("Could not restart YIERBUBU as administrator: {error}")
+            trf(
+                "Could not restart YIERBUBU as administrator: {error}",
+                &[("error", &error)],
+            )
         }
     })
 }

@@ -10,6 +10,7 @@ use std::io;
 use serde_json::Value;
 use zip::ZipArchive;
 
+use crate::i18n::{tr, trf};
 use super::{
     validator::{is_valid_model_path, validate_vector_pack},
     PackError, ValidatedPackPayload,
@@ -45,14 +46,14 @@ fn normalize_and_check_entry_name(raw: &str) -> Result<(String, bool), PackError
         return Err(PackError::single(
             "ERR_ARCHIVE_FORBIDDEN_ENTRY",
             "archive",
-            "Archive contains empty or NUL entry name",
+            tr("Archive contains empty or NUL entry name"),
         ));
     }
     if raw.contains('\\') || raw.starts_with('/') || raw.contains(':') {
         return Err(PackError::single(
             "ERR_ARCHIVE_FORBIDDEN_ENTRY",
             raw,
-            format!("Forbidden path in archive: \"{raw}\""),
+            trf("Forbidden path in archive: \"{raw}\"", &[("raw", &raw)]),
         ));
     }
     let is_dir = raw.ends_with('/');
@@ -61,7 +62,7 @@ fn normalize_and_check_entry_name(raw: &str) -> Result<(String, bool), PackError
         return Err(PackError::single(
             "ERR_ARCHIVE_FORBIDDEN_ENTRY",
             raw,
-            "Invalid empty directory entry",
+            tr("Invalid empty directory entry"),
         ));
     }
     let mut segments = Vec::new();
@@ -70,7 +71,10 @@ fn normalize_and_check_entry_name(raw: &str) -> Result<(String, bool), PackError
             return Err(PackError::single(
                 "ERR_ARCHIVE_FORBIDDEN_ENTRY",
                 raw,
-                format!("Path traversal or non-canonical segment in \"{raw}\""),
+                trf(
+                    "Path traversal or non-canonical segment in \"{raw}\"",
+                    &[("raw", &raw)],
+                ),
             ));
         }
         segments.push(seg);
@@ -80,7 +84,10 @@ fn normalize_and_check_entry_name(raw: &str) -> Result<(String, bool), PackError
         return Err(PackError::single(
             "ERR_ARCHIVE_FORBIDDEN_ENTRY",
             &normalized,
-            format!("Nested archive is not allowed: \"{normalized}\""),
+            trf(
+                "Nested archive is not allowed: \"{normalized}\"",
+                &[("normalized", &normalized)],
+            ),
         ));
     }
     Ok((normalized, is_dir))
@@ -93,14 +100,17 @@ fn read_bounded<R: Read>(mut reader: R, limit: u64, field: &str) -> Result<Vec<u
         PackError::single(
             "ERR_ARCHIVE_INVALID",
             field,
-            format!("Failed to decompress entry: {err}"),
+            trf("Failed to decompress entry: {err}", &[("err", &err)]),
         )
     })?;
     if (buf.len() as u64) > limit {
         return Err(PackError::single(
             "ERR_LIMIT_EXCEEDED",
             field,
-            format!("Entry exceeds maximum allowed size ({limit} bytes)"),
+            trf(
+                "Entry exceeds maximum allowed size ({limit} bytes)",
+                &[("limit", &limit)],
+            ),
         ));
     }
     Ok(buf)
@@ -111,28 +121,31 @@ pub fn read_ybpack_file(path: &Path) -> Result<ValidatedPackPayload, PackError> 
         PackError::single(
             "ERR_ARCHIVE_IO",
             "archive",
-            format!("Cannot read pack file: {err}"),
+            trf("Cannot read pack file: {err}", &[("err", &err)]),
         )
     })?;
     if !meta.is_file() {
         return Err(PackError::single(
             "ERR_ARCHIVE_INVALID",
             "archive",
-            "Pack path is not a regular file",
+            tr("Pack path is not a regular file"),
         ));
     }
     if meta.len() > MAX_ARCHIVE_BYTES {
         return Err(PackError::single(
             "ERR_ARCHIVE_TOO_LARGE",
             "archive",
-            format!("Archive exceeds {MAX_ARCHIVE_BYTES} bytes limit"),
+            trf(
+                "Archive exceeds {MAX_ARCHIVE_BYTES} bytes limit",
+                &[("MAX_ARCHIVE_BYTES", &MAX_ARCHIVE_BYTES)],
+            ),
         ));
     }
     let file = File::open(path).map_err(|err| {
         PackError::single(
             "ERR_ARCHIVE_IO",
             "archive",
-            format!("Failed to open pack file: {err}"),
+            trf("Failed to open pack file: {err}", &[("err", &err)]),
         )
     })?;
     read_ybpack_reader(file, meta.len())
@@ -146,21 +159,27 @@ fn read_ybpack_reader<R: Read + Seek>(
         return Err(PackError::single(
             "ERR_ARCHIVE_TOO_LARGE",
             "archive",
-            format!("Archive exceeds {MAX_ARCHIVE_BYTES} bytes limit"),
+            trf(
+                "Archive exceeds {MAX_ARCHIVE_BYTES} bytes limit",
+                &[("MAX_ARCHIVE_BYTES", &MAX_ARCHIVE_BYTES)],
+            ),
         ));
     }
     let mut archive = ZipArchive::new(reader).map_err(|err| {
         PackError::single(
             "ERR_ARCHIVE_INVALID",
             "archive",
-            format!("Invalid ZIP archive: {err}"),
+            trf("Invalid ZIP archive: {err}", &[("err", &err)]),
         )
     })?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
         return Err(PackError::single(
             "ERR_LIMIT_EXCEEDED",
             "archive",
-            format!("Archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"),
+            trf(
+                "Archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})",
+                &[("MAX_ARCHIVE_ENTRIES", &MAX_ARCHIVE_ENTRIES)],
+            ),
         ));
     }
 
@@ -175,7 +194,10 @@ fn read_ybpack_reader<R: Read + Seek>(
             PackError::single(
                 "ERR_ARCHIVE_INVALID",
                 "archive",
-                format!("Failed to inspect archive entry #{idx}: {err}"),
+                trf(
+                    "Failed to inspect archive entry #{idx}: {err}",
+                    &[("idx", &idx), ("err", &err)],
+                ),
             )
         })?;
 
@@ -185,7 +207,7 @@ fn read_ybpack_reader<R: Read + Seek>(
                 PackError::single(
                     "ERR_ARCHIVE_INVALID",
                     "archive",
-                    format!("Invalid entry name in archive: {err}"),
+                    trf("Invalid entry name in archive: {err}", &[("err", &err)]),
                 )
             })?
             .to_string();
@@ -193,7 +215,10 @@ fn read_ybpack_reader<R: Read + Seek>(
             return Err(PackError::single(
                 "ERR_ARCHIVE_SYMLINK",
                 &raw_name,
-                format!("Symbolic links are forbidden in pack: \"{raw_name}\""),
+                trf(
+                    "Symbolic links are forbidden in pack: \"{raw_name}\"",
+                    &[("raw_name", &raw_name)],
+                ),
             ));
         }
         if let Some(mode) = entry.unix_mode() {
@@ -201,7 +226,10 @@ fn read_ybpack_reader<R: Read + Seek>(
                 return Err(PackError::single(
                     "ERR_ARCHIVE_SYMLINK",
                     &raw_name,
-                    format!("Symbolic links are forbidden in pack: \"{raw_name}\""),
+                    trf(
+                        "Symbolic links are forbidden in pack: \"{raw_name}\"",
+                        &[("raw_name", &raw_name)],
+                    ),
                 ));
             }
         }
@@ -212,7 +240,10 @@ fn read_ybpack_reader<R: Read + Seek>(
             return Err(PackError::single(
                 "ERR_ARCHIVE_DUPLICATE_ENTRY",
                 &normalized,
-                format!("Duplicate archive entry (case-insensitive): \"{normalized}\""),
+                trf(
+                    "Duplicate archive entry (case-insensitive): \"{normalized}\"",
+                    &[("normalized", &normalized)],
+                ),
             ));
         }
 
@@ -221,7 +252,10 @@ fn read_ybpack_reader<R: Read + Seek>(
                 return Err(PackError::single(
                     "ERR_ARCHIVE_FORBIDDEN_ENTRY",
                     &normalized,
-                    format!("Unexpected directory in archive: \"{normalized}\""),
+                    trf(
+                        "Unexpected directory in archive: \"{normalized}\"",
+                        &[("normalized", &normalized)],
+                    ),
                 ));
             }
             continue;
@@ -231,7 +265,10 @@ fn read_ybpack_reader<R: Read + Seek>(
             return Err(PackError::single(
                 "ERR_ARCHIVE_FORBIDDEN_ENTRY",
                 &normalized,
-                format!("Unexpected file in archive: \"{normalized}\""),
+                trf(
+                    "Unexpected file in archive: \"{normalized}\"",
+                    &[("normalized", &normalized)],
+                ),
             ));
         }
 
@@ -247,7 +284,10 @@ fn read_ybpack_reader<R: Read + Seek>(
             return Err(PackError::single(
                 "ERR_LIMIT_EXCEEDED",
                 "archive",
-                format!("Total extracted size exceeds {MAX_EXTRACTED_BYTES} bytes"),
+                trf(
+                    "Total extracted size exceeds {MAX_EXTRACTED_BYTES} bytes",
+                    &[("MAX_EXTRACTED_BYTES", &MAX_EXTRACTED_BYTES)],
+                ),
             ));
         }
 
@@ -258,7 +298,7 @@ fn read_ybpack_reader<R: Read + Seek>(
                     PackError::single(
                         "ERR_INVALID_TYPE",
                         "LICENSE.txt",
-                        "LICENSE.txt must be valid UTF-8 plain text",
+                        tr("LICENSE.txt must be valid UTF-8 plain text"),
                     )
                 })?;
                 license_text = Some(text);
@@ -273,7 +313,7 @@ fn read_ybpack_reader<R: Read + Seek>(
         return Err(PackError::single(
             "ERR_ARCHIVE_INVALID",
             "manifest.json",
-            "Archive is missing required manifest.json",
+            tr("Archive is missing required manifest.json"),
         ));
     };
 
@@ -281,7 +321,7 @@ fn read_ybpack_reader<R: Read + Seek>(
         PackError::single(
             "ERR_INVALID_TYPE",
             "manifest.json",
-            format!("Invalid manifest JSON: {err}"),
+            trf("Invalid manifest JSON: {err}", &[("err", &err)]),
         )
     })?;
 
@@ -294,14 +334,17 @@ fn read_ybpack_reader<R: Read + Seek>(
             return Err(PackError::single(
                 "ERR_ARCHIVE_FORBIDDEN_ENTRY",
                 &rel,
-                "Model is not declared by a member",
+                tr("Model is not declared by a member"),
             ));
         }
         let model: Value = serde_json::from_slice(&bytes).map_err(|err| {
             PackError::single(
                 "ERR_INVALID_TYPE",
                 &rel,
-                format!("Invalid model JSON in {rel}: {err}"),
+                trf(
+                    "Invalid model JSON in {rel}: {err}",
+                    &[("rel", &rel), ("err", &err)],
+                ),
             )
         })?;
         models.insert(rel, model);

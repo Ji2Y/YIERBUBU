@@ -1,4 +1,5 @@
 import type { Character } from './bearScene';
+import { getLanguage } from './i18n';
 import {
   bell, clamp, clipAboveKeyboard, drawChubbyBearArm, easeInCubic, easeInOutCubic, easeOutBack, easeOutCubic,
   fillRoundRect, mix, oval, plateau, smoothStep,
@@ -1480,7 +1481,11 @@ export function drawBobaCupAndArms(
   if (pose.textAlpha > 0.01) {
     ctx.save();
     ctx.globalAlpha *= pose.textAlpha;
-    ctx.font = '900 26px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif';
+    const zh = getLanguage() === 'zh';
+    const label = zh ? '滋~' : 'Slurp~';
+    ctx.font = zh
+      ? '900 32px "ZCOOL KuaiLe", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif'
+      : '900 26px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -1498,12 +1503,12 @@ export function drawBobaCupAndArms(
       ctx.scale(pose.textScale, pose.textScale);
       ctx.lineWidth = 8.5;
       ctx.strokeStyle = '#ffffff';
-      ctx.strokeText('Slurp~', 0, 0);
+      ctx.strokeText(label, 0, 0);
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = ink;
       ctx.fillStyle = ink;
-      ctx.strokeText('Slurp~', 0, 0);
-      ctx.fillText('Slurp~', 0, 0);
+      ctx.strokeText(label, 0, 0);
+      ctx.fillText(label, 0, 0);
       ctx.restore();
     }
     ctx.restore();

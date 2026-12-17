@@ -19,8 +19,12 @@ import {
   type RestReminderPreferences,
   type UpdateMode,
 } from './desktopApi';
+import { getLanguage, isLanguage, setLanguage, t, translatePage } from './i18n';
 import { defaultKeyboardLayout, isKeyboardLayout } from './keyboard';
 import { cameraStatusKey, describeCameraStatus, readCameraStatus } from './presence/status';
+
+// Static text first, so the window never shows the other language once it appears.
+translatePage();
 
 const form = document.querySelector<HTMLFormElement>('#settings')!;
 const fields = document.querySelector<HTMLFieldSetElement>('#settings-fields')!;
@@ -30,6 +34,7 @@ const updateCheckAction = document.querySelector<HTMLButtonElement>('#update-che
 const updateCheckLatest = document.querySelector<HTMLSpanElement>('#update-check-latest')!;
 const updateMessage = document.querySelector<HTMLParagraphElement>('#update-message')!;
 const updateModeSelect = document.querySelector<HTMLSelectElement>('#update-mode')!;
+const languageSelect = document.querySelector<HTMLSelectElement>('#language')!;
 const ranges = (['scale', 'opacity'] as const).map((kind) => ({
   kind,
   input: document.querySelector<HTMLInputElement>(`#pet-${kind}`)!,
@@ -131,15 +136,15 @@ function formatCapabilities(members: readonly [MemberSummary, MemberSummary]): s
   let menuCount = 0;
   for (const m of members) {
     menuCount += m.menuActions?.length ?? 0;
-    for (const t of m.supportedTriggers ?? []) {
-      found.add(t);
+    for (const trigger of m.supportedTriggers ?? []) {
+      found.add(trigger);
     }
   }
-  const tags = ['Basic actions (typing / mouse / sitting / blinking)'];
+  const tags = [t('Basic actions (typing / mouse / sitting / blinking)')];
   for (const key of ['pointer', 'menu', 'idle', 'random', 'restReminder', 'entrance', 'exit']) {
     if (!found.has(key)) continue;
-    if (key === 'menu' && menuCount > 0) tags.push(`Right-click menu (${menuCount})`);
-    else tags.push(triggerLabels[key]);
+    if (key === 'menu' && menuCount > 0) tags.push(t('Right-click menu ({count})', { count: menuCount }));
+    else tags.push(t(triggerLabels[key]));
   }
   return tags.join(' · ');
 }
@@ -158,7 +163,7 @@ function renderCharacterPacks(): void {
   if (!installedPacks.length) {
     const empty = document.createElement('li');
     empty.className = 'pack-empty';
-    empty.textContent = 'No external character packs imported yet. Click "Import .ybpack" above to add a local pack.';
+    empty.textContent = t('No external character packs imported yet. Click "Import .ybpack" above to add a local pack.');
     characterPackList.append(empty);
     return;
   }
@@ -208,9 +213,11 @@ function renderCharacterPacks(): void {
     const uninstallBtn = document.createElement('button');
     uninstallBtn.type = 'button';
     uninstallBtn.className = 'pack-uninstall-btn';
-    uninstallBtn.textContent = isPackActive ? 'In use' : 'Uninstall';
+    uninstallBtn.textContent = isPackActive ? t('In use') : t('Uninstall');
     uninstallBtn.disabled = packBusy || isPackActive;
-    uninstallBtn.title = isPackActive ? 'Switch back to a built-in character or another pack before uninstalling' : `Uninstall ${pack.name}`;
+    uninstallBtn.title = isPackActive
+      ? t('Switch back to a built-in character or another pack before uninstalling')
+      : t('Uninstall {name}', { name: pack.name });
     uninstallBtn.addEventListener('click', () => {
       void uninstallPack(pack);
     });
@@ -227,7 +234,7 @@ async function refreshInstalledPacks(): Promise<void> {
     installedPacks = await tauri.core.invoke<PackSummary[]>('list_character_packs');
     renderCharacterPacks();
   } catch (error) {
-    showPackStatus(formatPackError(error, 'Failed to read installed character packs.'), 'error');
+    showPackStatus(formatPackError(error, t('Failed to read installed character packs.')), 'error');
   }
 }
 
@@ -241,12 +248,12 @@ async function activateCharacterSelection(selection: CharacterRef): Promise<void
       selection,
     });
     if (res.status === 'deferred') {
-      showPackStatus('The pet is currently hidden. Takes effect once the pet is shown.', 'info');
+      showPackStatus(t('The pet is currently hidden. Takes effect once the pet is shown.'), 'info');
     } else {
-      showPackStatus('Switching character…', 'info');
+      showPackStatus(t('Switching character…'), 'info');
     }
   } catch (error) {
-    showPackStatus(formatPackError(error, 'Failed to switch character.'), 'error');
+    showPackStatus(formatPackError(error, t('Failed to switch character.')), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -262,12 +269,12 @@ async function importPack(): Promise<void> {
   try {
     const pickedPath = await tauri.core.invoke<string | null>('pick_character_pack_file');
     if (!pickedPath) return;
-    showPackStatus('Verifying and importing character pack…', 'info');
+    showPackStatus(t('Verifying and importing character pack…'), 'info');
     const summary = await tauri.core.invoke<PackSummary>('install_character_pack', { path: pickedPath });
     await refreshInstalledPacks();
-    showPackStatus(`Imported character pack "${summary.name}". Click a member below to use it.`, 'info');
+    showPackStatus(t('Imported character pack "{name}". Click a member below to use it.', { name: summary.name }), 'info');
   } catch (error) {
-    showPackStatus(formatPackError(error, 'Failed to import character pack.'), 'error');
+    showPackStatus(formatPackError(error, t('Failed to import character pack.')), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -283,9 +290,9 @@ async function uninstallPack(pack: PackSummary): Promise<void> {
   try {
     await tauri.core.invoke('uninstall_character_pack', { packId: pack.id });
     await refreshInstalledPacks();
-    showPackStatus(`Uninstalled character pack "${pack.name}".`, 'info');
+    showPackStatus(t('Uninstalled character pack "{name}".', { name: pack.name }), 'info');
   } catch (error) {
-    showPackStatus(formatPackError(error, 'Failed to uninstall character pack.'), 'error');
+    showPackStatus(formatPackError(error, t('Failed to uninstall character pack.')), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -313,7 +320,7 @@ function resetUpdateCheckButton(): void {
   updateCheckLatest.hidden = true;
   updateCheckAction.hidden = false;
   updateCheckAction.disabled = false;
-  updateCheckAction.textContent = 'Check for Updates';
+  updateCheckAction.textContent = t('Check for Updates');
 }
 
 async function runUpdateCheck(): Promise<void> {
@@ -323,7 +330,7 @@ async function runUpdateCheck(): Promise<void> {
   updateCheckLatest.hidden = true;
   updateCheckAction.hidden = false;
   updateCheckAction.disabled = true;
-  updateCheckAction.textContent = 'Checking…';
+  updateCheckAction.textContent = t('Checking…');
   try {
     const result = await tauri.core.invoke<ManualCheckResult>('check_for_updates');
     if (result.status === 'upToDate') {
@@ -332,15 +339,15 @@ async function runUpdateCheck(): Promise<void> {
       clearUpdateMessage();
     } else if (result.status === 'available') {
       resetUpdateCheckButton();
-      showUpdateMessage(`New version available: ${formatVersion(result.version)}`, 'info');
+      showUpdateMessage(t('New version available: {version}', { version: formatVersion(result.version) }), 'info');
     } else {
       resetUpdateCheckButton();
-      showUpdateMessage(result.message || 'Update check failed. Check your network and try again.', 'error');
+      showUpdateMessage(result.message || t('Update check failed. Check your network and try again.'), 'error');
     }
   } catch (error) {
     console.error('failed to check for updates', error);
     resetUpdateCheckButton();
-    showUpdateMessage('Update check failed. Check your network and try again.', 'error');
+    showUpdateMessage(t('Update check failed. Check your network and try again.'), 'error');
   } finally {
     updateChecking = false;
   }
@@ -372,8 +379,8 @@ function showAutostartStatus(message: string, tone?: 'error'): void {
 function updateRestReminderOptions(): void {
   restReminderOptions.disabled = !restReminderEnabled.checked;
   restReminderRule.textContent = restReminderCondition.value === 'interval'
-    ? 'Remind at the set interval; the timer keeps running while slacking off.'
-    : 'The timer restarts when the pet spins in its chair or sneaks a look at its phone.';
+    ? t('Remind at the set interval; the timer keeps running while slacking off.')
+    : t('The timer restarts when the pet spins in its chair or sneaks a look at its phone.');
 }
 
 function displayRestReminder(preferences: RestReminderPreferences): void {
@@ -392,6 +399,7 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
   keyboardLayout.value = isKeyboardLayout(preferences.keyboardLayout)
     ? preferences.keyboardLayout : defaultKeyboardLayout;
   updateModeSelect.value = isUpdateMode(preferences.updateMode) ? preferences.updateMode : 'manual';
+  languageSelect.value = isLanguage(preferences.language) ? preferences.language : 'en';
   macosOverFullscreen.hidden = overFullscreen === undefined;
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="radio"], input[type="checkbox"]')) {
     if (input === autostartInput || input === autostartGameModeInput || input === restReminderEnabled) {
@@ -418,7 +426,7 @@ function showError(message: string, error?: unknown): void {
 async function loadSettings(): Promise<void> {
   if (!tauri) {
     characterPacksPanel.hidden = true;
-    showError('Open Settings from the pet.');
+    showError(t('Open Settings from the pet.'));
     return;
   }
   characterPacksPanel.hidden = false;
@@ -436,7 +444,9 @@ async function loadSettings(): Promise<void> {
       overFullscreen,
       linuxInput,
     } = await tauri.core.invoke<PetSettings>('get_pet_settings');
-    appVersionLabel.textContent = `Current version ${formatVersion(appVersion)}`;
+    // The page started in the cached language; follow the saved setting if they differ.
+    if (setLanguage(isLanguage(preferences.language) ? preferences.language : 'en')) translatePage();
+    appVersionLabel.textContent = t('Current version {version}', { version: formatVersion(appVersion) });
     currentGameMode = gameModeEnabled === true;
     activeSelection = characterSelection ?? legacyCharacterToRef(preferences.character);
     activeSelectionVersion = selectionVersion ?? 0;
@@ -448,14 +458,14 @@ async function loadSettings(): Promise<void> {
     gameModeAction.hidden = gameModeEnabled === true;
     gameModeActive.hidden = gameModeEnabled !== true;
     linuxInputStatus.hidden = linuxInput === undefined;
-    linuxInputStatus.textContent = linuxInput === undefined ? '' : linuxInputLabels[linuxInput];
+    linuxInputStatus.textContent = linuxInput === undefined ? '' : t(linuxInputLabels[linuxInput]);
     if (selectionFallbackReason) {
       showPackStatus(selectionFallbackReason, 'error');
     }
     await refreshInstalledPacks();
     fields.disabled = false;
   } catch (error) {
-    showError('Failed to read settings.', error);
+    showError(t('Failed to read settings.'), error);
   }
 }
 
@@ -469,12 +479,12 @@ gameModeDialog.addEventListener('submit', async (event) => {
   event.preventDefault();
   fields.disabled = true;
   gameModeDialog.close();
-  gameModeStatus.textContent = 'Requesting Windows administrator permission…';
+  gameModeStatus.textContent = t('Requesting Windows administrator permission…');
   try {
     await saving;
     await tauri.core.invoke('restart_in_game_mode');
   } catch (error) {
-    gameModeStatus.textContent = typeof error === 'string' ? error : 'Unable to restart YIERBUBU. Please try again.';
+    gameModeStatus.textContent = typeof error === 'string' ? error : t('Unable to restart YIERBUBU. Please try again.');
     fields.disabled = false;
     gameModeAction.focus();
   }
@@ -486,8 +496,8 @@ function displayMacosInput(state: MacosInputStatus | undefined): void {
   if (state === undefined) return;
   const { action, detail } = macosInputLabels[state];
   macosInputAction.hidden = action === undefined;
-  macosInputAction.textContent = action ?? '';
-  macosInputStatus.textContent = detail;
+  macosInputAction.textContent = action === undefined ? '' : t(action);
+  macosInputStatus.textContent = t(detail);
 }
 
 async function updateMacosInput(enabled?: boolean): Promise<void> {
@@ -508,7 +518,7 @@ async function updateMacosInput(enabled?: boolean): Promise<void> {
       status.hidden = true;
     }
   } catch (error) {
-    showError(refreshing ? 'Failed to read keyboard & mouse sync status.' : 'Failed to update keyboard & mouse sync status.', error);
+    showError(t(refreshing ? 'Failed to read keyboard & mouse sync status.' : 'Failed to update keyboard & mouse sync status.'), error);
   } finally {
     macosInputUpdating = false;
     macosInputAction.disabled = false;
@@ -530,6 +540,9 @@ macosInputAction.addEventListener('click', () => {
 function preferenceFor(input: EventTarget | null): PreferenceChange | undefined {
   if (input === updateModeSelect && isUpdateMode(updateModeSelect.value)) {
     return { kind: 'updateMode', value: updateModeSelect.value };
+  }
+  if (input === languageSelect && isLanguage(languageSelect.value)) {
+    return { kind: 'language', value: languageSelect.value };
   }
   if (input === deviceDirection) return { kind: 'devicesFacePet', value: deviceDirection.value === 'true' };
   if (input === keyboardLayout && isKeyboardLayout(keyboardLayout.value)) {
@@ -562,7 +575,7 @@ async function updateAutostart(enabled: boolean, gameModeRequested: boolean): Pr
     autostartGameMode !== undefined &&
     !currentGameMode &&
     (gameModeRequested || autostartGameMode === true);
-  showAutostartStatus(mayRequestElevation ? 'Requesting Windows administrator permission…' : '');
+  showAutostartStatus(mayRequestElevation ? t('Requesting Windows administrator permission…') : '');
   try {
     const result = await tauri.core.invoke<AutostartState>('set_autostart', {
       enabled,
@@ -574,7 +587,7 @@ async function updateAutostart(enabled: boolean, gameModeRequested: boolean): Pr
   } catch (error) {
     displayAutostart(autostartEnabled, autostartGameMode);
     showAutostartStatus(
-      typeof error === 'string' ? error : 'Failed to update launch at login. Please try again.',
+      typeof error === 'string' ? error : t('Failed to update launch at login. Please try again.'),
       'error',
     );
   } finally {
@@ -598,7 +611,7 @@ async function savePreference(change: PreferenceChange): Promise<boolean> {
     status.hidden = true;
     return true;
   } catch (error) {
-    showError('Failed to save settings.', error);
+    showError(t('Failed to save settings.'), error);
     return false;
   }
 }
@@ -664,6 +677,10 @@ form.addEventListener('change', (event) => {
     if (ok && change.kind === 'updateMode' && change.value === 'auto') {
       void runUpdateCheck();
     }
+    if (change.kind === 'language') {
+      if (!ok) languageSelect.value = getLanguage();
+      else if (change.value && setLanguage(change.value)) location.reload();
+    }
   });
 });
 
@@ -673,6 +690,11 @@ void tauri?.window.getCurrentWindow().listen<CharacterSelectionSnapshot>('pet-ch
   activeSelection = payload.selection;
   showPackStatus('');
   renderCharacterPacks();
+}).catch(console.error);
+
+// Another window (or this one) changed the language: reload so every dynamic text is re-rendered.
+void tauri?.window.getCurrentWindow().listen<PetPreferences>('pet-preferences', ({ payload }) => {
+  if (isLanguage(payload.language) && setLanguage(payload.language)) location.reload();
 }).catch(console.error);
 
 void loadSettings();

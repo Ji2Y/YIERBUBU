@@ -3,6 +3,7 @@ import { clamp, easeOutCubic, smoothStep } from './drawUtils';
 import { exitFrames } from './exitPoses';
 import { drawKeyboard } from './keyboard';
 import { drawMouse } from './mouse';
+import { getLanguage } from './i18n';
 
 // Recreates the "kick off the desk and clock out" exit of 697.gif (Yier) and 698.gif (Bubu):
 // 0–160ms solid slight sink wind-up in the quiet state + frown, 160–2700ms plays #3–#23 kicking away and spinning out,
@@ -23,7 +24,28 @@ const poseScale = gifScale * 240 / 640;
 
 const noRub = { x: 0, y: 0, amount: 0 };
 
-// Hand-written "Bye!" label (positioned in the original 240×240 GIF coordinate system).
+// Hand-written labels, positioned in the original 240×240 GIF coordinate system: vector "下班" strokes for
+// Chinese (crisp on any desktop, no low-res bitmap halo or flicker), a "Bye!" text label for English.
+const xiabanStrokes = new Path2D([
+  // 下
+  'M 14 49 Q 29 48 45 48',
+  'M 29.5 49 Q 29.8 65 30.2 80',
+  'M 35 59 Q 39.5 61.5 43.5 65',
+  // 班: left 王
+  'M 10 101 Q 16.5 100.5 23 100',
+  'M 11 113 Q 17 113 23 113',
+  'M 17 101 L 17.5 126.5',
+  'M 11 128 Q 17.5 127 24.5 125.5',
+  // 班: middle dot and vertical stroke
+  'M 28.5 107.5 L 28.5 115.5',
+  'M 35 94 Q 34 114 32 130.5',
+  // 班: right 王
+  'M 39.5 101.5 Q 46.5 101 52.5 100.5',
+  'M 39 113.5 Q 46.5 113 53.5 113',
+  'M 46.5 102 Q 46.2 114 45.5 127',
+  'M 38.5 128 Q 47 127.5 55.5 127.5',
+].join(' '));
+
 const clockOutLabel = 'Bye!';
 const clockOutLabelFont = '900 30px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", cursive, sans-serif';
 
@@ -113,6 +135,16 @@ function drawXiabanText(ctx: CanvasRenderingContext2D, rawFrame: number): void {
   ctx.translate(-32, -90);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (getLanguage() === 'zh') {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.6 + 3.0;
+    ctx.stroke(xiabanStrokes);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4.6;
+    ctx.stroke(xiabanStrokes);
+    ctx.restore();
+    return;
+  }
   ctx.font = clockOutLabelFont;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

@@ -5,6 +5,7 @@ import {
 import {
   appendRoundRect, bell, clamp, clipAboveKeyboard, easeInCubic, easeOutBack, easeOutCubic, mix, oval, smoothStep,
 } from './drawUtils';
+import { getLanguage } from './i18n';
 
 // Recreates the 24-frame "Pop!" rhythm (0–2300ms) of 681.gif (Yier) and 682.gif (Bubu),
 // then transitions smoothly over 2300–3000ms to the normal 3/4 sitting idle pose.
@@ -162,7 +163,11 @@ function drawCuxianText(
   ctx.rotate(angle);
   ctx.scale(popScale, popScale);
 
-  ctx.font = '900 42px "ZCOOL KuaiLe", "YouYuan", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", cursive, sans-serif';
+  const zh = getLanguage() === 'zh';
+  const label = zh ? '粗现' : 'Pop!';
+  ctx.font = zh
+    ? '900 42px "ZCOOL KuaiLe", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif'
+    : '900 42px "ZCOOL KuaiLe", "YouYuan", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", cursive, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -171,13 +176,13 @@ function drawCuxianText(
   // The transparent pet is overlaid on wallpapers of any brightness, so it needs a white outer outline to stay clear.
   ctx.lineWidth = 10;
   ctx.strokeStyle = '#ffffff';
-  ctx.strokeText('Pop!', 0, 0);
+  ctx.strokeText(label, 0, 0);
 
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
-  ctx.strokeText('Pop!', 0, 0);
-  ctx.fillText('Pop!', 0, 0);
+  ctx.strokeText(label, 0, 0);
+  ctx.fillText(label, 0, 0);
 
   if (sparkAlpha > 0.01) {
     ctx.save();
