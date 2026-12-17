@@ -78,10 +78,12 @@ jobs:
           fi
           rm -rf "$out_dir"
 
+      # Baseline: the English translation commit. It intentionally redraws on-canvas text
+      # ("Space", "Bye!", "Slacking…", …), so the earlier Chinese-text baseline no longer matches.
       - name: Run A1 full rendering/hit/timing baseline via PackRuntime
         run: >-
           node scripts/check-character-rendering.mjs
-          --ref aacfdcbb6a1801f0bf1b1790a112e5c480f4cd0b
+          --ref 35c1370c7bce131a67a6d52d37bca6f4cb2984b6
           --mode full
           --via-runtime
 
