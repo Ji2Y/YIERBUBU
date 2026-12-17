@@ -205,7 +205,7 @@ async function launchChrome(browserPath) {
   );
   const wsEndpoint = await new Promise((resolve, reject) => {
     let stderr = '';
-    const timeout = setTimeout(() => reject(new Error(`Timed out waiting for Chrome:\n${stderr}`)), 15000);
+    const timeout = setTimeout(() => reject(new Error(`Timed out waiting for Chrome:\n${stderr}`)), 60000);
     proc.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
       const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);

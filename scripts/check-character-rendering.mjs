@@ -1268,7 +1268,7 @@ async function runInHeadlessBrowser(browserBin, htmlContent) {
           settled = true;
           reject(new Error(`Timed out waiting for Chromium DevTools endpoint.\n${stderr}`));
         }
-      }, 15_000);
+      }, 60_000);
 
       proc.on('exit', (code) => {
         if (!settled) {

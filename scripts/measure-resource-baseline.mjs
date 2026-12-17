@@ -282,7 +282,7 @@ async function runRound(browserBin, url, profile, roundIndex) {
       let settled = false;
       const timer = setTimeout(() => {
         if (!settled) { settled = true; reject(new Error(`Timeout starting Chromium:\n${stderr}`)); }
-      }, 15_000);
+      }, 60_000);
       proc.stderr.on('data', (chunk) => {
         stderr += chunk.toString();
         const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);

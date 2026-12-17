@@ -470,7 +470,7 @@ async function runInHeadlessBrowser(browserBin, html) {
     const browserWsUrl = await new Promise((resolve, reject) => {
       let stderr = '';
       let done = false;
-      const timer = setTimeout(() => { if (!done) { done = true; reject(new Error(`Timeout:\n${stderr}`)); } }, 15_000);
+      const timer = setTimeout(() => { if (!done) { done = true; reject(new Error(`Timeout:\n${stderr}`)); } }, 60_000);
       proc.stderr.on('data', (chunk) => {
         stderr += chunk.toString();
         const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);

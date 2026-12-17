@@ -406,7 +406,7 @@ async function main() {
     );
     const wsEndpoint = await new Promise((resolve, reject) => {
       let stderr = '';
-      const timer = setTimeout(() => reject(new Error(`Chrome startup timeout:\n${stderr}`)), 15000);
+      const timer = setTimeout(() => reject(new Error(`Chrome startup timeout:\n${stderr}`)), 60000);
       proc.stderr.on('data', (d) => {
         stderr += d.toString();
         const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
