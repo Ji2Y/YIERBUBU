@@ -1,6 +1,6 @@
 // Pure presence/activity logic for the camera feature. It knows nothing about the camera or
 // MediaPipe: it receives detections per sample and decides whether the owner is at the desk,
-// and whether they are eating or drinking. Kept separate so it can be tested without a camera.
+// whether they have dozed off, and whether they are eating or drinking. Kept separate so it can be tested without a camera.
 
 /** A rectangle in normalized frame coordinates (0..1). */
 export interface Box {
@@ -12,8 +12,10 @@ export interface Box {
 
 export interface FaceObservation {
   box: Box;
-  /** Mouth centre, normalized. BlazeFace keypoint 3. */
+  /** Mouth centre, normalized. */
   mouth?: { x: number; y: number };
+  /** How closed the eyes are, 0 (open) … 1 (closed): mean of the two eye-blink blendshapes. */
+  eyesClosed?: number;
 }
 
 export interface ObjectObservation {
@@ -41,6 +43,10 @@ export interface PresenceUpdate {
   present: boolean;
   /** True when `present` flipped on this sample. */
   changed: boolean;
+  /** The owner is at the desk with their eyes closed (dozed off). */
+  asleep: boolean;
+  /** True when `asleep` flipped on this sample. */
+  asleepChanged: boolean;
   /** Confirmed eating/drinking on this sample, if any. */
   activity: ActivitySighting | null;
 }
@@ -50,6 +56,8 @@ export interface PresenceTrackerOptions {
   awayAfterMs?: number;
   /** Consecutive samples with the owner in view needed to count as back. */
   returnSamples?: number;
+  /** How long the eyes must stay closed before the owner counts as asleep. */
+  asleepAfterMs?: number;
 }
 
 const drinkLabels = new Set(['cup', 'bottle', 'wine glass']);
@@ -68,6 +76,11 @@ const mouthOverlapMin = 0.25;
 const faceMemoryMs = 3_000;
 const activityWindow = 3;
 const activityConfirmations = 2;
+const eyesClosedMin = 0.5;
+const eyesOpenMax = 0.35;
+const wakeSamples = 2;
+// While asleep the face may slip out of view (head on the desk); keep "asleep" for this long.
+const asleepFaceMemoryMs = 30_000;
 
 function area(box: Box): number {
   return Math.max(0, box.w) * Math.max(0, box.h);
@@ -105,10 +118,16 @@ export class PresenceTracker {
   private seenStreak = 0;
   private lastFace: { face: FaceObservation; at: number } | null = null;
   private recentActivity: (ActivitySighting | null)[] = [];
+  asleep = false;
+  private readonly asleepAfterMs: number;
+  private eyesClosedSince: number | null = null;
+  private eyesOpenStreak = 0;
+  private lastClosedFaceAt: number | null = null;
 
   constructor(options: PresenceTrackerOptions = {}) {
     this.awayAfterMs = options.awayAfterMs ?? 12_000;
     this.returnSamples = options.returnSamples ?? 2;
+    this.asleepAfterMs = options.asleepAfterMs ?? 8_000;
   }
 
   /** Forget history, e.g. after the camera restarts. The owner is assumed present. */
@@ -118,6 +137,10 @@ export class PresenceTracker {
     this.seenStreak = 0;
     this.lastFace = null;
     this.recentActivity = [];
+    this.asleep = false;
+    this.eyesClosedSince = null;
+    this.eyesOpenStreak = 0;
+    this.lastClosedFaceAt = null;
   }
 
   push(sample: PresenceSample): PresenceUpdate {
@@ -152,7 +175,45 @@ export class PresenceTracker {
     }
     if (!this.present) this.recentActivity = [];
 
-    return { present: this.present, changed: before !== this.present, activity };
+    const wasAsleep = this.asleep;
+    this.updateSleep(sample.at, face, seen);
+    // Someone asleep at the desk is not eating or drinking.
+    if (this.asleep) activity = null;
+
+    return {
+      present: this.present, changed: before !== this.present,
+      asleep: this.asleep, asleepChanged: wasAsleep !== this.asleep,
+      activity,
+    };
+  }
+
+  private updateSleep(at: number, face: FaceObservation | null, seen: boolean): void {
+    if (!this.present) {
+      this.asleep = false;
+      this.eyesClosedSince = null;
+      this.eyesOpenStreak = 0;
+      return;
+    }
+    const closed = face?.eyesClosed;
+    if (closed !== undefined && closed >= eyesClosedMin) {
+      this.eyesClosedSince ??= at;
+      this.lastClosedFaceAt = at;
+      this.eyesOpenStreak = 0;
+      if (!this.asleep && at - this.eyesClosedSince >= this.asleepAfterMs) this.asleep = true;
+      return;
+    }
+    if (closed !== undefined && closed <= eyesOpenMax) {
+      this.eyesClosedSince = null;
+      this.eyesOpenStreak += 1;
+      if (this.asleep && this.eyesOpenStreak >= wakeSamples) this.asleep = false;
+      return;
+    }
+    // No face, or eyes half closed: keep the current state, but a long-lost face ends "asleep"
+    // only once nobody is seen at all (handled by `present`) or the face returns with open eyes.
+    if (!face && this.eyesClosedSince !== null && seen
+      && this.lastClosedFaceAt !== null && at - this.lastClosedFaceAt > asleepFaceMemoryMs && !this.asleep) {
+      this.eyesClosedSince = null;
+    }
   }
 
   private findActivity(sample: PresenceSample, personBox: Box | null): ActivitySighting | null {

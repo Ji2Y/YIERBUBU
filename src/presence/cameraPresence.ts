@@ -1,8 +1,8 @@
-// Camera presence watcher: grabs low-resolution webcam frames, runs MediaPipe face and object
-// detection on-device (WASM, CPU) about once a second and feeds the results to PresenceTracker.
+// Camera presence watcher: grabs low-resolution webcam frames, runs MediaPipe face landmarks
+// (incl. eye-blink scores) and object detection on-device (WASM, CPU) about once a second and feeds the results to PresenceTracker.
 // No frame ever leaves this process: nothing is drawn, saved or uploaded.
 
-import type { FaceDetector, ObjectDetector } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
 import {
   PresenceTracker, trackedObjectLabels,
   type ActivitySighting, type Box, type FaceObservation, type ObjectObservation,
@@ -14,6 +14,8 @@ export type { CameraStatus };
 
 export interface CameraPresenceCallbacks {
   onPresence(present: boolean): void;
+  /** The owner dozed off at the desk (eyes closed for a while) or woke up again. */
+  onOwnerAsleep?(asleep: boolean): void;
   onActivity(activity: ActivitySighting): void;
   onStatus(status: CameraStatus, detail?: string): void;
 }
@@ -26,7 +28,7 @@ const wasmBase = new URL('mediapipe', new URL('.', document.baseURI)).href;
 const modelBase = new URL('models/', new URL('.', document.baseURI)).href;
 
 interface Detectors {
-  face: FaceDetector;
+  face: FaceLandmarker;
   objects: ObjectDetector;
 }
 
@@ -37,10 +39,12 @@ function loadDetectors(): Promise<Detectors> {
     const vision = await import('@mediapipe/tasks-vision');
     const fileset = await vision.FilesetResolver.forVisionTasks(wasmBase);
     const [face, objects] = await Promise.all([
-      vision.FaceDetector.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: `${modelBase}blaze_face_short_range.tflite`, delegate: 'CPU' },
+      vision.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: `${modelBase}face_landmarker.task`, delegate: 'CPU' },
         runningMode: 'VIDEO',
-        minDetectionConfidence: 0.5,
+        numFaces: 2,
+        minFaceDetectionConfidence: 0.5,
+        outputFaceBlendshapes: true,
       }),
       vision.ObjectDetector.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: `${modelBase}efficientdet_lite0_int8.tflite`, delegate: 'CPU' },
@@ -54,6 +58,16 @@ function loadDetectors(): Promise<Detectors> {
   })();
   detectorsPromise.catch(() => { detectorsPromise = null; });
   return detectorsPromise;
+}
+
+function boxOfLandmarks(landmarks: readonly NormalizedLandmark[]): Box | null {
+  if (!landmarks.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { x, y } of landmarks) {
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
 function normalizedBox(box: { originX: number; originY: number; width: number; height: number } | undefined,
@@ -194,11 +208,20 @@ export class CameraPresence {
     let faces: FaceObservation[] = [];
     let objects: ObjectObservation[] = [];
     try {
-      faces = detectors.face.detectForVideo(video, timestamp).detections.flatMap((detection) => {
-        const box = normalizedBox(detection.boundingBox, width, height);
+      const result = detectors.face.detectForVideo(video, timestamp);
+      faces = result.faceLandmarks.flatMap((landmarks, index) => {
+        const box = boxOfLandmarks(landmarks);
         if (!box) return [];
-        const mouth = detection.keypoints[3];
-        return [{ box, ...(mouth ? { mouth: { x: mouth.x, y: mouth.y } } : {}) }];
+        // 13 / 14: inner upper / lower lip.
+        const upper = landmarks[13];
+        const lower = landmarks[14];
+        const mouth = upper && lower ? { x: (upper.x + lower.x) / 2, y: (upper.y + lower.y) / 2 } : undefined;
+        const shapes = result.faceBlendshapes[index]?.categories ?? [];
+        const blink = (name: string) => shapes.find(shape => shape.categoryName === name)?.score;
+        const left = blink('eyeBlinkLeft');
+        const right = blink('eyeBlinkRight');
+        const eyesClosed = left !== undefined && right !== undefined ? (left + right) / 2 : undefined;
+        return [{ box, ...(mouth ? { mouth } : {}), ...(eyesClosed !== undefined ? { eyesClosed } : {}) }];
       });
       objects = detectors.objects.detectForVideo(video, timestamp).detections.flatMap((detection) => {
         const box = normalizedBox(detection.boundingBox, width, height);
@@ -210,6 +233,7 @@ export class CameraPresence {
     }
     const update = this.tracker.push({ at: performance.now(), faces, objects });
     if (update.changed) this.callbacks.onPresence(update.present);
+    if (update.asleepChanged) this.callbacks.onOwnerAsleep?.(update.asleep);
     if (update.activity) this.callbacks.onActivity(update.activity);
     this.schedule(generation, update.present ? presentIntervalMs : awayIntervalMs, detectors);
   }

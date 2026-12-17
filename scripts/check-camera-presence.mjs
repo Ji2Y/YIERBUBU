@@ -91,4 +91,39 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   assert.equal(tracker.push({ at: 3_000, faces: [], objects: [cupAtMouth] }).activity, null);
 }
 
+// Dozing off: eyes closed for 8 s at the desk; head on the desk keeps it; open eyes twice wake.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const closed = { ...face, eyesClosed: 0.8 };
+  const open = { ...face, eyesClosed: 0.05 };
+  let update = tracker.push({ at: 1_000, faces: [closed], objects: [] });
+  assert.equal(update.asleep, false);
+  update = tracker.push({ at: 5_000, faces: [{ ...face, eyesClosed: 0.45 }], objects: [] });
+  assert.equal(update.asleep, false, 'half-closed keeps counting but is not asleep yet');
+  update = tracker.push({ at: 8_999, faces: [closed], objects: [] });
+  assert.equal(update.asleep, false, 'not before 8 s');
+  update = tracker.push({ at: 9_000, faces: [closed], objects: [] });
+  assert.deepEqual([update.asleep, update.asleepChanged], [true, true]);
+  update = tracker.push({ at: 10_000, faces: [], objects: [person] });
+  assert.deepEqual([update.present, update.asleep], [true, true], 'head down on the desk');
+  update = tracker.push({ at: 11_000, faces: [closed], objects: [cupAtMouth] });
+  assert.equal(update.activity, null, 'no snacking while asleep');
+  update = tracker.push({ at: 12_000, faces: [open], objects: [] });
+  assert.equal(update.asleep, true, 'one open-eyed sample (a blink) is not enough');
+  update = tracker.push({ at: 13_000, faces: [open], objects: [] });
+  assert.deepEqual([update.asleep, update.asleepChanged], [false, true]);
+  // A normal blink never counts.
+  tracker.push({ at: 14_000, faces: [closed], objects: [] });
+  update = tracker.push({ at: 15_000, faces: [open], objects: [] });
+  for (let at = 16_000; at < 30_000; at += 1_000) update = tracker.push({ at, faces: [open], objects: [] });
+  assert.equal(update.asleep, false);
+  // Leaving the desk clears "asleep".
+  tracker.push({ at: 31_000, faces: [closed], objects: [] });
+  tracker.push({ at: 40_000, faces: [closed], objects: [] });
+  assert.equal(tracker.asleep, true);
+  for (let at = 41_000; at <= 54_000; at += 1_000) update = tracker.push({ at, faces: [], objects: [] });
+  assert.deepEqual([update.present, update.asleep], [false, false]);
+}
+
 console.log('camera presence checks passed');
