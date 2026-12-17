@@ -50,6 +50,9 @@ import {
   drawRestReminderButton, drawRestReminderTitle, positionRestReminderButton, restReminderButtonDelayMs,
   restReminderResponseMs, restReminderSceneOffset, restReminderTitleFrameMs,
 } from './restReminder';
+import { CameraPresence, type CameraStatus } from './presence/cameraPresence';
+import type { ActivitySighting } from './presence/presenceTracker';
+import { publishCameraStatus } from './presence/status';
 
 // Key progress runs from 0 to 1. When re-pressing, the paw only needs to lift above the contact point, not retract fully.
 const contactProgress = 0.75;
@@ -90,6 +93,13 @@ type PetAction =
   | { kind: 'reset' };
 
 const petWindow = tauri?.window.getCurrentWindow();
+// While the owner is away (camera), a nap only ends when the pet is clicked.
+const awayNapAfterMs = 3 * 60_000;
+// Where the camera saw the owner snacking → which built-in action the pet plays along with.
+function snackActionFor(activity: ActivitySighting): ShortIdleKind {
+  if (activity.kind === 'drinking') return activity.label === 'bottle' ? 'boba' : 'tea';
+  return activity.label === 'bowl' || activity.label === 'fork' || activity.label === 'spoon' ? 'noodle' : 'drumstick';
+}
 if (petWindow) document.documentElement.classList.add('desktop-pet');
 
 interface KeyMotion {
@@ -298,6 +308,9 @@ async function startBearScene(
   const canvasProjections: CanvasKeyProjection[] = [];
   let inputEnabled = true;
   let lowPowerMode = false;
+  // `?camera` in the browser preview turns the camera feature on; `?camera=sim` (dev) fakes it.
+  const cameraParam = new URLSearchParams(location.search).get('camera');
+  let cameraPresenceWanted = cameraParam !== null && cameraParam !== 'sim';
   const cadence = new MotionCadence();
   let adaptive = false;
   const displayContext = ctx;
@@ -459,6 +472,7 @@ async function startBearScene(
         startupSelectionVersion = settings.selectionVersion ?? 1;
       }
       projectionEnabled = settings.preferences.keyProjection;
+      cameraPresenceWanted = settings.preferences.cameraPresence === true;
       restPreferences = settings.preferences.restReminder ?? defaultRestReminder;
       workstation.devicesFacePet = settings.preferences.devicesFacePet;
       passThroughCursor = settings.passThroughCursor ?? null;
@@ -548,6 +562,12 @@ async function startBearScene(
   let activeIdle: { kind: IdleKind; startedAt: number; manual?: boolean } | null = null;
   let idleExit: IdleExit | null = null;
   let pendingSleep = false;
+  // Camera presence: the owner left the desk, and/or the pet fell asleep and only a click wakes it.
+  let ownerAway = false;
+  let napLocked = false;
+  let cameraEnabled = false;
+  let cameraPresence: CameraPresence | null = null;
+  let cameraStatus: { status: CameraStatus; detail?: string } = { status: 'off' };
   let lastLongIdle: LongIdleKind | null = null;
   let lastShortIdleEndedAt = -Infinity;
   let shortIdleAttemptedForAt = -1;
@@ -837,6 +857,8 @@ async function startBearScene(
 
   function startIdle(kind: IdleKind, now: number, manual = false): void {
     activeIdle = manual ? { kind, startedAt: now, manual: true } : { kind, startedAt: now };
+    napLocked = kind === 'sleep' && cameraEnabled;
+    if (cameraEnabled) publishPresence();
     if ((kind === 'fishing' || kind === 'phone') && restPreferences.enabled && restPreferences.condition === 'noFishing') {
       restartRestTimer(now);
     }
@@ -844,7 +866,7 @@ async function startBearScene(
     clearKeyProjections();
     clearMouseClickEffects();
     updateSceneLabel();
-    status.textContent = restReminder?.phase === 'rubbing' ? restReminderAnnouncement : `${character}${idleDescriptions[kind]}`;
+    status.textContent = restReminder?.phase === 'rubbing' ? restReminderAnnouncement : `${characterNames[character]} ${idleDescriptions[kind]}`;
   }
 
   function beginIdleExit(now: number, queueSleep = false, keepManual = true): void {
@@ -858,6 +880,7 @@ async function startBearScene(
       const from = deskIdlePoseAt(activeIdle.kind, elapsedMs, character);
       idleExit = from ? { kind: 'desk', at: now, from, ...(manual ? { manual: true } : {}) } : null;
     }
+    if (activeIdle.kind === 'sleep') napLocked = false;
     const previousText = `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
     activeIdle = null;
     pendingSleep = queueSleep;
@@ -1158,7 +1181,7 @@ async function startBearScene(
       : entranceStartedAt !== null ? `${characterNames[character]} is popping up from behind the keyboard`
       : characterSwitch ? `${characterNames[character]} is handing over to ${characterNames[characterSwitch.to]}`
       : cheekPinchGesture ? `${characterNames[character]}'s cheek is being pinched`
-      : activeIdle === null ? `${characterNames[character]} sitting at the keyboard and mouse` : `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
+      : activeIdle === null ? `${characterNames[character]} is sitting at the keyboard and mouse` : `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
     canvas.setAttribute('aria-label', label);
   }
 
@@ -1246,8 +1269,10 @@ async function startBearScene(
     scheduleIdleTick(now);
   }
 
+  // Also true while the camera says the owner is away or the pet is in a locked nap:
+  // keyboard & mouse are then neither mirrored nor able to wake the pet.
   function isManualInteractionActive(): boolean {
-    return Boolean(activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
+    return Boolean(ownerAway || napLocked || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
@@ -1267,7 +1292,7 @@ async function startBearScene(
   }
 
   function recordActivity(): void {
-    if (!inputEnabled) return;
+    if (!inputEnabled || ownerAway || napLocked) return;
     if (activeVectorRuntime) {
       vectorIdle = undefined;
       if (activeVectorRuntime.controller.activeTimelineActionId && !vectorPointerGesture) {
@@ -1292,6 +1317,98 @@ async function startBearScene(
     if (!idleExit && idleTimer !== undefined && idleTimerAt > now + nextIdleWaitMs(now)) {
       scheduleIdleTick(now);
     }
+  }
+
+  function presenceMood(): string | undefined {
+    if (napLocked) return 'Napping until you click the pet.';
+    if (activeIdle?.manual && (activeIdle.kind === 'tea' || activeIdle.kind === 'boba')) return 'Having a drink with you.';
+    if (activeIdle?.manual && (activeIdle.kind === 'noodle' || activeIdle.kind === 'drumstick')) return 'Having a snack with you.';
+    if (ownerAway) return 'Slacking off while you are gone.';
+    return undefined;
+  }
+
+  function publishPresence(): void {
+    const mood = cameraStatus.status === 'watching' ? presenceMood() : undefined;
+    publishCameraStatus({
+      ...cameraStatus,
+      ...(cameraStatus.status === 'watching' ? { present: !ownerAway } : {}),
+      ...(mood ? { mood } : {}),
+    });
+  }
+
+  /** The camera lost the owner: stop mirroring input and start slacking off right away. */
+  function handleOwnerAway(): void {
+    if (ownerAway) return;
+    ownerAway = true;
+    const now = performance.now();
+    if (!isHidden() && exitStartedAt === null) {
+      resetInput(true, true);
+      // Pretend the desk has been quiet long enough for a long idle now and a nap in awayNapAfterMs.
+      lastActivityAt = Math.min(lastActivityAt, now - (deepSleepIdleMs - awayNapAfterMs));
+      vectorIdle = undefined;
+      if (!activeIdle && !idleExit && !pendingSleep) scheduleIdleTick(now);
+    }
+    publishPresence();
+  }
+
+  /** The owner is back. A slacking pet gets back to work; a napping pet keeps sleeping. */
+  function handleOwnerBack(): void {
+    if (!ownerAway) return;
+    ownerAway = false;
+    if (!napLocked && !isHidden() && exitStartedAt === null) wakeFromIdle();
+    publishPresence();
+  }
+
+  /** A click on the pet: the only thing that ends a locked nap. */
+  function wakeByTouch(): void {
+    napLocked = false;
+    ownerAway = false;
+    cameraPresence?.markPresent();
+    finishRestReminder(performance.now());
+    wakeFromIdle(true);
+    publishPresence();
+  }
+
+  /** The owner is eating or drinking on camera: play along for at least one full loop. */
+  function handleOwnerSnack(activity: ActivitySighting): void {
+    if (ownerAway || napLocked || activeVectorRuntime || isHidden() || exitStartedAt !== null) return;
+    // A snack already playing finishes its full loop first; a new one starts if they are still at it.
+    if (isManualInteractionActive()) return;
+    triggerInteraction(snackActionFor(activity));
+    publishPresence();
+  }
+
+  /** `simulate` (dev only) turns the behaviour on without opening a camera; drive it via `petPresence`. */
+  function setCameraPresence(enabled: boolean, simulate = false): void {
+    if (enabled === cameraEnabled) return;
+    cameraEnabled = enabled;
+    if (!enabled) {
+      const camera = cameraPresence;
+      cameraPresence = null;
+      camera?.stop();
+      cameraStatus = { status: 'off' };
+      napLocked = false;
+      handleOwnerBack();
+      publishPresence();
+      return;
+    }
+    if (simulate) {
+      cameraStatus = { status: 'watching' };
+      publishPresence();
+      return;
+    }
+    cameraPresence = new CameraPresence({
+      onPresence: present => (present ? handleOwnerBack() : handleOwnerAway()),
+      onActivity: handleOwnerSnack,
+      onStatus: (next, detail) => {
+        cameraStatus = detail ? { status: next, detail } : { status: next };
+        // Without a working camera, never leave the pet stuck in "away".
+        if (next !== 'watching') handleOwnerBack();
+        publishPresence();
+      },
+    });
+    cameraPresence.setSuspended(isHidden());
+    void cameraPresence.start();
   }
 
   function selectCharacter(next: Character): void {
@@ -2020,6 +2137,10 @@ async function startBearScene(
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null) return;
+    if ((napLocked || ownerAway) && inputEnabled && !isHidden()) {
+      wakeByTouch();
+      return;
+    }
     if (!inputEnabled || isManualInteractionActive()) {
       if (event.isPrimary) startPetDragging();
       return;
@@ -2304,6 +2425,7 @@ async function startBearScene(
       }
       setProjectionEnabled(payload.keyProjection);
       setRestPreferences(payload.restReminder);
+      setCameraPresence(payload.cameraPresence === true);
     });
     void petWindow.listen<PassThroughCursor | null>('pet-pass-through-cursor', ({ payload }) => {
       passThroughCursor = payload;
@@ -2399,6 +2521,7 @@ async function startBearScene(
   }
   let hiddenLayerTimer: number | undefined;
   function syncVisibility(): void {
+    cameraPresence?.setSuspended(isHidden());
     window.clearTimeout(hiddenLayerTimer);
     hiddenLayerTimer = undefined;
     if (isHidden()) {
@@ -2465,6 +2588,19 @@ async function startBearScene(
   restartRestTimer(performance.now());
   updateSceneLabel();
   resizeCanvas();
+  setCameraPresence(cameraPresenceWanted || (import.meta.env.DEV && cameraParam === 'sim'), cameraParam === 'sim');
+  if (import.meta.env.DEV) {
+    // Dev-only hook to try the camera behaviours without a camera, e.g. from the devtools console.
+    Object.assign(window, {
+      petPresence: {
+        away: handleOwnerAway,
+        back: handleOwnerBack,
+        snack: (label = 'cup') => handleOwnerSnack({ kind: ['cup', 'bottle', 'wine glass'].includes(label) ? 'drinking' : 'eating', label }),
+        touch: () => (napLocked || ownerAway) && wakeByTouch(),
+        state: () => ({ ownerAway, napLocked, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
+      },
+    });
+  }
   if (entranceStartedAt !== null) scheduleMotion();
   updateIdleScene();
 }

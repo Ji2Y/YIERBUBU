@@ -137,6 +137,7 @@ struct Preferences {
     keyboard_layout: KeyboardLayout,
     update_mode: UpdateMode,
     rest_reminder: RestReminder,
+    camera_presence: bool,
 }
 
 impl Default for Preferences {
@@ -151,6 +152,7 @@ impl Default for Preferences {
             keyboard_layout: KeyboardLayout::default(),
             update_mode: UpdateMode::Manual,
             rest_reminder: RestReminder::default(),
+            camera_presence: false,
         }
     }
 }
@@ -167,6 +169,7 @@ pub enum PreferenceChange {
     KeyboardLayout(KeyboardLayout),
     UpdateMode(UpdateMode),
     RestReminder(RestReminder),
+    CameraPresence(bool),
     #[cfg(target_os = "macos")]
     OverFullscreen(bool),
 }
@@ -521,7 +524,7 @@ fn switch_character_label(character: Character) -> &'static str {
 #[cfg(target_os = "linux")]
 fn exclusive_interact_label(character: Character) -> &'static str {
     match character {
-        Character::一二 => "Makeup",
+        Character::一二 => "Touch Up Makeup",
         Character::布布 => "Pick Nose",
     }
 }
@@ -778,6 +781,7 @@ pub fn set_pet_preference(
         PreferenceChange::DevicesFacePet(value) => file.saved.preferences.devices_face_pet = value,
         PreferenceChange::KeyboardLayout(value) => file.saved.preferences.keyboard_layout = value,
         PreferenceChange::UpdateMode(value) => file.saved.preferences.update_mode = value,
+        PreferenceChange::CameraPresence(value) => file.saved.preferences.camera_presence = value,
         PreferenceChange::RestReminder(value) => {
             if value.minutes == 0 {
                 return Err("Reminder interval must be at least 1 minute".into());
@@ -820,6 +824,7 @@ pub fn set_pet_preference(
             | PreferenceChange::KeyProjection(_)
             | PreferenceChange::DevicesFacePet(_)
             | PreferenceChange::KeyboardLayout(_)
+            | PreferenceChange::CameraPresence(_)
     ) {
         app.emit("pet-preferences", preferences)
             .map_err(|error| error.to_string())?;
@@ -946,7 +951,7 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
         let exclusive = match legacy {
             Character::一二 => MenuActionSummary {
                 id: "makeup".into(),
-                label: "Makeup".into(),
+                label: "Touch Up Makeup".into(),
             },
             Character::布布 => MenuActionSummary {
                 id: "nosePick".into(),
@@ -964,11 +969,11 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
                 Character::布布 => "Hand Over to Bubu".into(),
             },
             menu_actions: vec![
-                MenuActionSummary { id: "noodle".into(), label: "Eat Instant Noodles".into() },
+                MenuActionSummary { id: "noodle".into(), label: "Eat Cup Noodles".into() },
                 MenuActionSummary { id: "drumstick".into(), label: "Eat Drumstick".into() },
                 MenuActionSummary { id: "tea".into(), label: "Drink Hot Tea".into() },
-                MenuActionSummary { id: "boba".into(), label: "Drink Boba Tea".into() },
-                MenuActionSummary { id: "cheekRub".into(), label: "Rub Cheeks".into() },
+                MenuActionSummary { id: "boba".into(), label: "Drink Bubble Tea".into() },
+                MenuActionSummary { id: "cheekRub".into(), label: "Cheek Rub".into() },
                 MenuActionSummary { id: "stretch".into(), label: "Stretch".into() },
                 MenuActionSummary { id: "whistle".into(), label: "Whistle".into() },
                 exclusive,
@@ -1894,15 +1899,15 @@ fn rebuild_linux_context_menu(app: &AppHandle, desktop: &Desktop) -> tauri::Resu
         let character = Character::from_selection(&meta.selection).unwrap_or_default();
         let exclusive_interact = item("interact-exclusive", exclusive_interact_label(character))?;
         let eat_menu = SubmenuBuilder::new(app, "Eat")
-            .text("interact-noodle", "Eat Instant Noodles")
+            .text("interact-noodle", "Eat Cup Noodles")
             .text("interact-drumstick", "Eat Drumstick")
             .build()?;
         let drink_menu = SubmenuBuilder::new(app, "Drink")
             .text("interact-tea", "Drink Hot Tea")
-            .text("interact-boba", "Drink Boba Tea")
+            .text("interact-boba", "Drink Bubble Tea")
             .build()?;
         let do_menu = SubmenuBuilder::new(app, "Do")
-            .text("interact-cheek-rub", "Rub Cheeks")
+            .text("interact-cheek-rub", "Cheek Rub")
             .text("interact-stretch", "Stretch")
             .text("interact-whistle", "Whistle")
             .items(&[&exclusive_interact])
@@ -3629,7 +3634,7 @@ mod tests {
     fn formats_linux_context_menu_labels() {
         assert_eq!(switch_character_label(Character::一二), "Hand Over to Bubu");
         assert_eq!(switch_character_label(Character::布布), "Hand Over to Yier");
-        assert_eq!(exclusive_interact_label(Character::一二), "Makeup");
+        assert_eq!(exclusive_interact_label(Character::一二), "Touch Up Makeup");
         assert_eq!(exclusive_interact_label(Character::布布), "Pick Nose");
     }
 

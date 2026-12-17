@@ -4,5 +4,7 @@
 <dict>
   <key>NSInputMonitoringUsageDescription</key>
   <string>Yier &amp; Bubu needs Input Monitoring permission to sync typing and mouse-movement animations in the background. All input is used in memory on this Mac only to drive the animation and is never recorded or uploaded.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Yier &amp; Bubu can use the camera to notice when you step away (so they slack off or nap) and when you eat or drink (so they snack with you). Frames are analysed on this Mac only and are never recorded, saved or uploaded.</string>
 </dict>
 </plist>

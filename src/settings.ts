@@ -20,6 +20,7 @@ import {
   type UpdateMode,
 } from './desktopApi';
 import { defaultKeyboardLayout, isKeyboardLayout } from './keyboard';
+import { cameraStatusKey, describeCameraStatus, readCameraStatus } from './presence/status';
 
 const form = document.querySelector<HTMLFormElement>('#settings')!;
 const fields = document.querySelector<HTMLFieldSetElement>('#settings-fields')!;
@@ -59,6 +60,8 @@ const characterPacksPanel = document.querySelector<HTMLElement>('#character-pack
 const importPackAction = document.querySelector<HTMLButtonElement>('#import-pack-action')!;
 const switchBuiltinAction = document.querySelector<HTMLButtonElement>('#switch-builtin-action')!;
 const packStatus = document.querySelector<HTMLParagraphElement>('#pack-status')!;
+const cameraPresenceInput = document.querySelector<HTMLInputElement>('input[name="cameraPresence"]')!;
+const cameraPresenceStatus = document.querySelector<HTMLParagraphElement>('#camera-presence-status')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
 const linuxInputLabels: Record<LinuxInputStatus, string> = {
   running: 'X11 global keyboard & mouse sync is ready. Pause it from the pet\'s right-click menu.',
@@ -403,6 +406,7 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
   }
   savedRestReminder = preferences.restReminder ?? defaultRestReminder;
   displayRestReminder(savedRestReminder);
+  displayCameraStatus();
 }
 
 function showError(message: string, error?: unknown): void {
@@ -539,6 +543,8 @@ function preferenceFor(input: EventTarget | null): PreferenceChange | undefined 
       return { kind: 'alwaysOnTop', value: input.checked };
     case 'keyProjection':
       return { kind: 'keyProjection', value: input.checked };
+    case 'cameraPresence':
+      return { kind: 'cameraPresence', value: input.checked };
     case 'overFullscreen':
       return { kind: input.name, value: input.checked };
   }
@@ -670,3 +676,20 @@ void tauri?.window.getCurrentWindow().listen<CharacterSelectionSnapshot>('pet-ch
 }).catch(console.error);
 
 void loadSettings();
+
+function displayCameraStatus(): void {
+  const { text, error } = cameraPresenceInput.checked ? describeCameraStatus(readCameraStatus()) : { text: '', error: false };
+  cameraPresenceStatus.textContent = text;
+  cameraPresenceStatus.hidden = text === '';
+  if (error) cameraPresenceStatus.dataset.tone = 'error';
+  else delete cameraPresenceStatus.dataset.tone;
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === cameraStatusKey) displayCameraStatus();
+});
+cameraPresenceInput.addEventListener('change', () => window.setTimeout(displayCameraStatus, 300));
+// Storage events are not guaranteed between separate native webviews, so also poll while visible.
+window.setInterval(() => {
+  if (!document.hidden) displayCameraStatus();
+}, 2_000);

@@ -31,6 +31,8 @@ export interface PetPreferences {
   keyboardLayout: KeyboardLayout;
   updateMode: UpdateMode;
   restReminder: RestReminderPreferences;
+  /** Watch the webcam for the owner (away → slack off / nap, eating / drinking → snack along). */
+  cameraPresence?: boolean;
 }
 
 export type PreferenceChange =

@@ -13,7 +13,8 @@
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "macOS": {
       "signingIdentity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "entitlements": "Entitlements.plist"
     }
   }
 }

@@ -160,6 +160,22 @@ While a requested action plays, the foreground app still receives keyboard and m
 
 Turn it on under "Settings → Rest Reminder". The default interval is 30 minutes, with two strategies: "Only if no slacking-off action triggered (slacking off / phone peeking resets the timer)" and "Remind at the set time". When the time comes, the pet rubs its face and shows "Time for a break", then after 3 seconds a "Click me to stretch" bubble pops up; click it within 60 seconds to stretch together, or it dismisses itself on timeout.
 
+### 📷 Camera Presence (Beta, off by default)
+
+Turn on **Settings → Camera Presence → "Notice me with the camera"** and the pet keeps an eye out for you through the webcam:
+
+| What the camera sees | What the pet does |
+| --- | --- |
+| **You leave the desk** (no face or person for ~12 s) | Stops copying your keyboard & mouse and starts slacking off right away (swivel-chair fishing / sneaking a look at the phone, or a nap late at night) |
+| **You stay away ~3 minutes** | Falls asleep at the desk |
+| **You come back while it is slacking** | Gets back to work |
+| **You come back while it is asleep** | Keeps sleeping — typing and moving the mouse won't wake it. **Click the pet** to wake it up (this applies to every nap while the feature is on) |
+| **You eat or drink** (a cup, bottle or food near your mouth) | Plays along for at least one full loop: cup / glass → hot tea, bottle → bubble tea, bowl / fork / spoon → cup noodles, other food → drumstick. It repeats while you keep going |
+
+Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (BlazeFace + EfficientDet-Lite0, bundled in the app — no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
+
+**Trying it without a webcam:** run `npm run tauri:dev` (or `npm run dev` and open `http://127.0.0.1:1420/?camera=sim`), then in the pet window's devtools console use `petPresence.away()`, `petPresence.back()`, `petPresence.snack('cup')` / `petPresence.snack('sandwich')`, `petPresence.touch()` and `petPresence.state()`. With `?camera=sim` the feature is faked as on, so naps lock without a camera.
+
 ---
 
 <a id="settings"></a>
