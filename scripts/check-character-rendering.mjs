@@ -1122,7 +1122,7 @@ window.__runBaseline = function runBaseline() {
       if (fail) return fail;
     }
 
-    // V2.9 Desk idle actions: phone, sleep, tea, boba, noodle, drumstick, whistle, makeup (一二), nosePick (布布)
+    // V2.9 Desk idle actions: phone, sleep, tea, boba, noodle, drumstick, whistle, makeup (Yier), nosePick (Bubu)
     const deskIdleSchedule = [
       { kind: 'phone', chars: CHARACTERS, times: [450, 1650, 3200, 5600], exitFrom: 2500, exitTimes: [200, 500] },
       { kind: 'sleep', chars: CHARACTERS, times: [600, 2300, 4200, 6100], exitFrom: 3500, exitTimes: [250, 700] },

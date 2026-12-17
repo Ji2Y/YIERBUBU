@@ -3,7 +3,7 @@
  * C2 & C3: End-to-end headless Chromium verification of external vector packs.
  *
  * Uses a SINGLE compiled browser bundle (zero code changes between packs) to verify:
- *   - Full transition flow: Builtin(一二) -> 小叶(leaf) -> 小芽(bud) -> Builtin(一二)
+ *   - Full transition flow: Builtin(Yier) -> Leaf(leaf) -> Bud(bud) -> Builtin(Yier)
  *   - V3:  Zero-registration packs (omitted & empty[]) across 87/98/104/108 layouts & both orientations,
  *          typing, mouse clicks, blinking, rest reminder without animation, 0 hit regions, 0 menu/idle/random
  *   - V3a: Partial per-member registration (leaf vs bud), hit region removal on switch, stale event rejection
@@ -16,7 +16,7 @@
  *   - V3d: Custom idle (sway after 60s) & random (flick with interval/chance/weight/cooldown), visual pixel change,
  *          input interruption & member switch cleanup
  *   - Bear renderer isolation: asserts 0 calls to bearScene/builtin renderers while any external pack is active
- *   - Post-return parity: returning from external pack back to Builtin(一二) matches pre-switch pixels identically
+ *   - Post-return parity: returning from external pack back to Builtin(Yier) matches pre-switch pixels identically
  *
  * Usage:
  *   node scripts/check-vector-pack-runtime.mjs [--browser <path>]
@@ -204,7 +204,7 @@ window.__runC3 = function runC3() {
   }
 
   // =========================================================================
-  // 1. Full transition flow: Builtin(一二) -> 小叶 -> 小芽 -> 内置(一二)
+  // 1. Full transition flow: Builtin(Yier) -> Leaf -> Bud -> Builtin(Yier)
   // =========================================================================
   const builtin1 = makeTrackedBuiltin();
   const host = new API.CharacterRuntimeHost(builtin1, 'yier');
@@ -326,7 +326,7 @@ window.__runC3 = function runC3() {
   assert(handoffFrame.regions.length === 0, 'Handoff frames must expose 0 hit regions');
   assert(countDiffPixels(leafSit.pixels, handoffFrame.pixels) > 200, 'Handoff frame must animate head.y');
 
-  // Complete switch to bud (小芽)
+  // Complete switch to bud (Bud)
   sproutsRuntime.controller.reset();
   host.selectMember('bud');
   reg.bind(host.runtime, host.memberId);
@@ -411,7 +411,7 @@ window.__runC3 = function runC3() {
   checks.push('v3a-partial-member-isolation');
 
   // =========================================================================
-  // 8. Bear-renderer isolation assertion + Return to Builtin(一二) parity
+  // 8. Bear-renderer isolation assertion + Return to Builtin(Yier) parity
   // =========================================================================
   assert(
     builtinDrawCalls === bearCallsBeforeExternal,
@@ -424,7 +424,7 @@ window.__runC3 = function runC3() {
   const afterReturnBuiltin = renderFrame(host, { nowMs: 1000 });
   assert(
     countDiffPixels(beforeBuiltin.pixels, afterReturnBuiltin.pixels) === 0,
-    'Returning to Builtin(一二) after external packs must render pixel-identically',
+    'Returning to Builtin(Yier) after external packs must render pixel-identically',
   );
   checks.push('bear-renderer-isolation-and-return-to-builtin');
 

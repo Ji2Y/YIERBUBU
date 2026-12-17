@@ -187,13 +187,13 @@ fn startup_hresult(error: &(dyn Error + 'static)) -> Option<HRESULT> {
 #[tauri::command]
 pub async fn restart_in_game_mode(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "settings" {
-        return Err("请从桌宠设置开启游戏模式。".into());
+        return Err("Enable game mode from the pet's Settings.".into());
     }
     if is_elevated() {
-        return Err("游戏模式已开启。".into());
+        return Err("Game mode is already enabled.".into());
     }
     if RESTARTING.swap(true, Ordering::Relaxed) {
-        return Err("YIERBUBU 正在重启。".into());
+        return Err("YIERBUBU is restarting.".into());
     }
 
     let app = window.app_handle().clone();
@@ -201,7 +201,7 @@ pub async fn restart_in_game_mode(window: WebviewWindow) -> Result<(), String> {
         launch_elevated(window.hwnd().unwrap_or_default())
     })
     .await
-    .map_err(|error| format!("无法重启 YIERBUBU：{error}"))
+    .map_err(|error| format!("Could not restart YIERBUBU: {error}"))
     .and_then(|result| result);
     if launched.is_ok() {
         app.exit(0);
@@ -212,7 +212,7 @@ pub async fn restart_in_game_mode(window: WebviewWindow) -> Result<(), String> {
 }
 
 fn launch_elevated(owner: HWND) -> Result<(), String> {
-    let exe = env::current_exe().map_err(|error| format!("无法找到 YIERBUBU 程序：{error}"))?;
+    let exe = env::current_exe().map_err(|error| format!("Could not locate the YIERBUBU executable: {error}"))?;
     let file: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
     let args: Vec<_> = format!("{RESTART_ARG} {}", std::process::id())
         .encode_utf16()
@@ -231,16 +231,16 @@ fn launch_elevated(owner: HWND) -> Result<(), String> {
     let result = unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
             .ok()
-            .map_err(|error| format!("无法请求 Windows 管理员权限：{error}"))?;
+            .map_err(|error| format!("Could not request Windows administrator permission: {error}"))?;
         let result = ShellExecuteExW(&mut launch);
         CoUninitialize();
         result
     };
     result.map_err(|error| {
         if error.code() == ERROR_CANCELLED.to_hresult() {
-            "已取消管理员授权。".into()
+            "Administrator authorization was canceled.".into()
         } else {
-            format!("无法以管理员身份重启 YIERBUBU：{error}")
+            format!("Could not restart YIERBUBU as administrator: {error}")
         }
     })
 }

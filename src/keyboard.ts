@@ -154,7 +154,7 @@ const stdBottomRowMain: readonly KeySpec[] = [
   { label: 'Ctrl', code: 'ControlLeft', units: 1.25 },
   { label: 'Win', code: 'MetaLeft', units: 1.25 },
   { label: 'Alt', code: 'AltLeft', units: 1.25 },
-  { label: '空格', code: 'Space', units: 6.25, fill: 'primary' },
+  { label: 'Space', code: 'Space', units: 6.25, fill: 'primary' },
   { label: 'Alt', code: 'AltRight', units: 1.25 },
   { label: 'Win', code: 'MetaRight', units: 1.25 },
   { label: 'Menu', code: 'ContextMenu', units: 1.25 },
@@ -215,8 +215,8 @@ const fullSizeLowerRows: readonly (readonly RowItem[])[] = [
   ],
 ];
 
-// 四种主流机械键盘配列（87 / 98 / 104 / 108），按标准键宽单位（u）排布，
-// 后沿统一贴在 y = 350 + (x - 328) * 0.047 透视线上，且视觉中心固定对齐小熊正中（keyboardCenterX）。
+// Four mainstream mechanical keyboard layouts (87 / 98 / 104 / 108), arranged in standard key-width units (u).
+// The back edge sits on the perspective line y = 350 + (x - 328) * 0.047, and the visual center stays aligned with the bear's center (keyboardCenterX).
 const layoutSpecs: Record<KeyboardLayout, LayoutSpec> = {
   '87': {
     totalUnits: 18.25,
@@ -269,7 +269,7 @@ const layoutSpecs: Record<KeyboardLayout, LayoutSpec> = {
         { label: 'Ctrl', code: 'ControlLeft', units: 1.25 },
         { label: 'Win', code: 'MetaLeft', units: 1.25 },
         { label: 'Alt', code: 'AltLeft', units: 1.25 },
-        { label: '空格', code: 'Space', units: 6.25, fill: 'primary' },
+        { label: 'Space', code: 'Space', units: 6.25, fill: 'primary' },
         { label: 'Alt', code: 'AltRight', units: 1 },
         { label: 'Fn', code: 'Fn', units: 1 },
         { label: 'Ctrl', code: 'ControlRight', units: 1 },
@@ -332,7 +332,7 @@ const referenceProjection = new DOMMatrix()
   .multiply(skewMatrix)
   .translate(-referenceDeckWidth / 2, 0);
 
-// 保持角色坐姿与爪部校准坐标固定，不随键盘布局切换而偏移。
+// Keep the sitting pose and paw calibration coordinates fixed, so they do not shift with keyboard layout changes.
 export const keyboardCenterX = referenceProjection.transformPoint({
   x: referenceDeckWidth / 2,
   y: referenceDeckHeight / 2,
@@ -348,12 +348,12 @@ export function referenceKeyPoint(pressDepth: number): DOMPoint {
   });
 }
 
-// 98 键配列的方向键挤进了主键区的列范围，用物理键码区分两个区域。
+// The 98-key layout's arrow keys sit within the main block's column range, so physical key codes tell the two regions apart.
 const sideKeyCodes = new Set([
   ...[...stdNavRow0, ...stdNavRow1, ...stdNavRow2, ...mediaRow108].map(key => key.code),
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'NumLock',
 ]);
-// 长键盘的字母区偏在一侧，将分界移到 H / J 之间，让 Y、H、N 由就近的爪子敲。
+// On long keyboards the letter area leans to one side; move the split to between H / J so Y, H and N are typed by the nearest paw.
 const normalLeftSplitU = [7.1, 7.0, 7.5, 7.75, 8.25, 10.0];
 const typingHomeCenterU = 6.75;
 
@@ -453,7 +453,7 @@ export function isMainTypingKey(key: KeyPlacement): boolean {
 
 export function typingShiftFor(layout: KeyboardLayout, devicesFacePet: boolean): number {
   const { totalUnits, scale } = layoutSpecs[layout];
-  // 按双手基准键区中心（F/J 中点）相对整块键盘中心的偏移折算熊坐标系水平位移（0.5 场景缩放 × 0.5 跟进比例）。
+  // Convert the offset of the two-hand home-key center (midpoint of F/J) from the whole keyboard's center into a horizontal bear-space shift (0.5 scene scale x 0.5 follow ratio).
   const bearOffset = (totalUnits / 2 - typingHomeCenterU) * unitWidth * scale * 0.25;
   return devicesFacePet ? bearOffset : -bearOffset;
 }
@@ -477,7 +477,7 @@ export function keyPoint(
   key: KeyPlacement, pressDepth: number, devicesFacePet = false, layout: KeyboardLayout = defaultKeyboardLayout,
 ): DOMPoint {
   const { x, y } = keyPosition(key, devicesFacePet);
-  // 空格键的落点跟随按键的那只爪换边。
+  // The space bar's landing point follows the paw that pressed the key, switching sides with it.
   const contact = key.code === 'Space' ? (devicesFacePet ? 0.69 : 0.31) : 0.5;
   return layoutFor(layout).projection.transformPoint({
     x: x + key.width * contact,
@@ -521,13 +521,13 @@ function drawKeycap(
   palette: (typeof palettes)[keyof typeof palettes], depth: number, devicesFacePet: boolean, parts = wholeKey,
 ): void {
   const pressed = capDepth * depth;
-  // 键帽侧壁的位置固定，上表面和字一起下移。按到底时露出的侧壁消失。
+  // The keycap sidewall stays fixed; the top surface and legend move down together. When fully pressed, the exposed sidewall disappears.
   if (parts & capSide) roundedBox(ctx, x, y + capDepth, key.width, key.height, capRadius, palette.side, 1.5);
   if (parts & capFace) {
     const fill = palette[key.fill ?? 'base'];
     roundedBox(ctx, x, y + pressed, key.width, key.height, capRadius, pressed > 0 ? fill.pressed : fill.released, capStroke);
     if (depth > 0) {
-      // 远键只轻拍，键帽高亮仍跟随实际按键。沿用旧版 WebKit 的圆角回退绘制。
+      // Far keys only get a light tap, while the keycap highlight still follows the actual key. Keep the rounded-rect fallback for older WebKit.
       ctx.save();
       ctx.globalAlpha *= depth * 0.85;
       ctx.fillStyle = palette.primary.pressed;

@@ -61,19 +61,19 @@ const switchBuiltinAction = document.querySelector<HTMLButtonElement>('#switch-b
 const packStatus = document.querySelector<HTMLParagraphElement>('#pack-status')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
 const linuxInputLabels: Record<LinuxInputStatus, string> = {
-  running: 'X11 全局键鼠同步已就绪，可通过桌宠右键菜单暂停。',
-  wayland: '当前为 Wayland 会话，仅响应桌宠窗口内的键鼠。要在其他应用输入时同步动作，请注销后在登录界面选择「Ubuntu on Xorg」。窗口置顶和位置恢复也可能受 Wayland 限制。',
-  unavailable: '无法启动全局键鼠同步。请确认使用「Ubuntu on Xorg」会话，并已安装 libx11-6 和 libxi6，然后重新打开应用。',
+  running: 'X11 global keyboard & mouse sync is ready. Pause it from the pet\'s right-click menu.',
+  wayland: 'This is a Wayland session, so the pet only responds to input inside its own window. To sync actions while typing in other apps, log out and choose "Ubuntu on Xorg" on the login screen. Always-on-top and position restore may also be limited by Wayland.',
+  unavailable: 'Unable to start global keyboard & mouse sync. Make sure you are using an "Ubuntu on Xorg" session with libx11-6 and libxi6 installed, then reopen the app.',
 };
 const macosInputLabels: Record<MacosInputStatus, { action?: string; detail: string }> = {
-  running: { action: '暂停', detail: '桌宠可在后台响应键鼠。' },
-  paused: { action: '恢复', detail: '全局键鼠同步已暂停。' },
+  running: { action: 'Pause', detail: 'The pet can respond to keyboard & mouse in the background.' },
+  paused: { action: 'Resume', detail: 'Global keyboard & mouse sync is paused.' },
   needsPermission: {
-    action: '请求授权',
-    detail: '请在系统设置的「隐私与安全性 → 输入监控」中允许 YIERBUBU。若系统提示，请重新打开应用。',
+    action: 'Request Access',
+    detail: 'Allow YIERBUBU in System Settings > Privacy & Security > Input Monitoring. If prompted, reopen the app.',
   },
-  unavailable: { action: '重试', detail: '暂时无法开启键鼠同步，请重试或重新打开应用。' },
-  unsupported: { detail: '全局键鼠同步需要 macOS 10.15 或更高版本。' },
+  unavailable: { action: 'Retry', detail: 'Unable to enable keyboard & mouse sync for now. Try again or reopen the app.' },
+  unsupported: { detail: 'Global keyboard & mouse sync requires macOS 10.15 or later.' },
 };
 let macosInputState: MacosInputStatus | undefined;
 let macosInputUpdating = false;
@@ -116,13 +116,13 @@ function formatPackError(error: unknown, fallback: string): string {
 
 function formatCapabilities(members: readonly [MemberSummary, MemberSummary]): string {
   const triggerLabels: Record<string, string> = {
-    pointer: '手势互动',
-    menu: '右键菜单',
-    idle: '待机',
-    random: '随机',
-    restReminder: '休息提醒',
-    entrance: '入场',
-    exit: '退场',
+    pointer: 'Gestures',
+    menu: 'Right-click menu',
+    idle: 'Idle',
+    random: 'Random',
+    restReminder: 'Rest reminder',
+    entrance: 'Entrance',
+    exit: 'Exit',
   };
   const found = new Set<string>();
   let menuCount = 0;
@@ -132,10 +132,10 @@ function formatCapabilities(members: readonly [MemberSummary, MemberSummary]): s
       found.add(t);
     }
   }
-  const tags = ['基础动作（打字/鼠标/静坐/眨眼）'];
+  const tags = ['Basic actions (typing / mouse / sitting / blinking)'];
   for (const key of ['pointer', 'menu', 'idle', 'random', 'restReminder', 'entrance', 'exit']) {
     if (!found.has(key)) continue;
-    if (key === 'menu' && menuCount > 0) tags.push(`右键菜单 (${menuCount})`);
+    if (key === 'menu' && menuCount > 0) tags.push(`Right-click menu (${menuCount})`);
     else tags.push(triggerLabels[key]);
   }
   return tags.join(' · ');
@@ -155,7 +155,7 @@ function renderCharacterPacks(): void {
   if (!installedPacks.length) {
     const empty = document.createElement('li');
     empty.className = 'pack-empty';
-    empty.textContent = '尚未导入外置角色包，可点击上方「导入 .ybpack」添加本地角色包。';
+    empty.textContent = 'No external character packs imported yet. Click "Import .ybpack" above to add a local pack.';
     characterPackList.append(empty);
     return;
   }
@@ -205,9 +205,9 @@ function renderCharacterPacks(): void {
     const uninstallBtn = document.createElement('button');
     uninstallBtn.type = 'button';
     uninstallBtn.className = 'pack-uninstall-btn';
-    uninstallBtn.textContent = isPackActive ? '使用中' : '卸载';
+    uninstallBtn.textContent = isPackActive ? 'In use' : 'Uninstall';
     uninstallBtn.disabled = packBusy || isPackActive;
-    uninstallBtn.title = isPackActive ? '请先切回内置角色或其他角色包后再卸载' : `卸载 ${pack.name}`;
+    uninstallBtn.title = isPackActive ? 'Switch back to a built-in character or another pack before uninstalling' : `Uninstall ${pack.name}`;
     uninstallBtn.addEventListener('click', () => {
       void uninstallPack(pack);
     });
@@ -224,7 +224,7 @@ async function refreshInstalledPacks(): Promise<void> {
     installedPacks = await tauri.core.invoke<PackSummary[]>('list_character_packs');
     renderCharacterPacks();
   } catch (error) {
-    showPackStatus(formatPackError(error, '读取已安装角色包失败。'), 'error');
+    showPackStatus(formatPackError(error, 'Failed to read installed character packs.'), 'error');
   }
 }
 
@@ -238,12 +238,12 @@ async function activateCharacterSelection(selection: CharacterRef): Promise<void
       selection,
     });
     if (res.status === 'deferred') {
-      showPackStatus('桌宠当前已隐藏，显示桌宠后生效。', 'info');
+      showPackStatus('The pet is currently hidden. Takes effect once the pet is shown.', 'info');
     } else {
-      showPackStatus('正在切换角色…', 'info');
+      showPackStatus('Switching character…', 'info');
     }
   } catch (error) {
-    showPackStatus(formatPackError(error, '切换角色失败。'), 'error');
+    showPackStatus(formatPackError(error, 'Failed to switch character.'), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -259,12 +259,12 @@ async function importPack(): Promise<void> {
   try {
     const pickedPath = await tauri.core.invoke<string | null>('pick_character_pack_file');
     if (!pickedPath) return;
-    showPackStatus('正在校验并导入角色包…', 'info');
+    showPackStatus('Verifying and importing character pack…', 'info');
     const summary = await tauri.core.invoke<PackSummary>('install_character_pack', { path: pickedPath });
     await refreshInstalledPacks();
-    showPackStatus(`已导入角色包「${summary.name}」，点击下方成员即可启用。`, 'info');
+    showPackStatus(`Imported character pack "${summary.name}". Click a member below to use it.`, 'info');
   } catch (error) {
-    showPackStatus(formatPackError(error, '导入角色包失败。'), 'error');
+    showPackStatus(formatPackError(error, 'Failed to import character pack.'), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -280,9 +280,9 @@ async function uninstallPack(pack: PackSummary): Promise<void> {
   try {
     await tauri.core.invoke('uninstall_character_pack', { packId: pack.id });
     await refreshInstalledPacks();
-    showPackStatus(`已卸载角色包「${pack.name}」。`, 'info');
+    showPackStatus(`Uninstalled character pack "${pack.name}".`, 'info');
   } catch (error) {
-    showPackStatus(formatPackError(error, '卸载角色包失败。'), 'error');
+    showPackStatus(formatPackError(error, 'Failed to uninstall character pack.'), 'error');
   } finally {
     packBusy = false;
     importPackAction.disabled = false;
@@ -310,7 +310,7 @@ function resetUpdateCheckButton(): void {
   updateCheckLatest.hidden = true;
   updateCheckAction.hidden = false;
   updateCheckAction.disabled = false;
-  updateCheckAction.textContent = '检查更新';
+  updateCheckAction.textContent = 'Check for Updates';
 }
 
 async function runUpdateCheck(): Promise<void> {
@@ -320,7 +320,7 @@ async function runUpdateCheck(): Promise<void> {
   updateCheckLatest.hidden = true;
   updateCheckAction.hidden = false;
   updateCheckAction.disabled = true;
-  updateCheckAction.textContent = '检查中…';
+  updateCheckAction.textContent = 'Checking…';
   try {
     const result = await tauri.core.invoke<ManualCheckResult>('check_for_updates');
     if (result.status === 'upToDate') {
@@ -329,15 +329,15 @@ async function runUpdateCheck(): Promise<void> {
       clearUpdateMessage();
     } else if (result.status === 'available') {
       resetUpdateCheckButton();
-      showUpdateMessage(`发现新版本 ${formatVersion(result.version)}`, 'info');
+      showUpdateMessage(`New version available: ${formatVersion(result.version)}`, 'info');
     } else {
       resetUpdateCheckButton();
-      showUpdateMessage(result.message || '检查更新失败，请检查网络后重试', 'error');
+      showUpdateMessage(result.message || 'Update check failed. Check your network and try again.', 'error');
     }
   } catch (error) {
     console.error('failed to check for updates', error);
     resetUpdateCheckButton();
-    showUpdateMessage('检查更新失败，请检查网络后重试', 'error');
+    showUpdateMessage('Update check failed. Check your network and try again.', 'error');
   } finally {
     updateChecking = false;
   }
@@ -369,8 +369,8 @@ function showAutostartStatus(message: string, tone?: 'error'): void {
 function updateRestReminderOptions(): void {
   restReminderOptions.disabled = !restReminderEnabled.checked;
   restReminderRule.textContent = restReminderCondition.value === 'interval'
-    ? '按设定间隔提醒，摸鱼时继续计时。'
-    : '转椅摸鱼或偷偷玩手机时，重新计时。';
+    ? 'Remind at the set interval; the timer keeps running while slacking off.'
+    : 'The timer restarts when the pet spins in its chair or sneaks a look at its phone.';
 }
 
 function displayRestReminder(preferences: RestReminderPreferences): void {
@@ -414,7 +414,7 @@ function showError(message: string, error?: unknown): void {
 async function loadSettings(): Promise<void> {
   if (!tauri) {
     characterPacksPanel.hidden = true;
-    showError('请从桌宠打开设置。');
+    showError('Open Settings from the pet.');
     return;
   }
   characterPacksPanel.hidden = false;
@@ -432,7 +432,7 @@ async function loadSettings(): Promise<void> {
       overFullscreen,
       linuxInput,
     } = await tauri.core.invoke<PetSettings>('get_pet_settings');
-    appVersionLabel.textContent = `当前版本 ${formatVersion(appVersion)}`;
+    appVersionLabel.textContent = `Current version ${formatVersion(appVersion)}`;
     currentGameMode = gameModeEnabled === true;
     activeSelection = characterSelection ?? legacyCharacterToRef(preferences.character);
     activeSelectionVersion = selectionVersion ?? 0;
@@ -451,7 +451,7 @@ async function loadSettings(): Promise<void> {
     await refreshInstalledPacks();
     fields.disabled = false;
   } catch (error) {
-    showError('读取设置失败。', error);
+    showError('Failed to read settings.', error);
   }
 }
 
@@ -465,12 +465,12 @@ gameModeDialog.addEventListener('submit', async (event) => {
   event.preventDefault();
   fields.disabled = true;
   gameModeDialog.close();
-  gameModeStatus.textContent = '正在请求 Windows 管理员权限…';
+  gameModeStatus.textContent = 'Requesting Windows administrator permission…';
   try {
     await saving;
     await tauri.core.invoke('restart_in_game_mode');
   } catch (error) {
-    gameModeStatus.textContent = typeof error === 'string' ? error : '无法重启 YIERBUBU，请重试。';
+    gameModeStatus.textContent = typeof error === 'string' ? error : 'Unable to restart YIERBUBU. Please try again.';
     fields.disabled = false;
     gameModeAction.focus();
   }
@@ -504,7 +504,7 @@ async function updateMacosInput(enabled?: boolean): Promise<void> {
       status.hidden = true;
     }
   } catch (error) {
-    showError(refreshing ? '读取键鼠同步状态失败。' : '更新键鼠同步状态失败。', error);
+    showError(refreshing ? 'Failed to read keyboard & mouse sync status.' : 'Failed to update keyboard & mouse sync status.', error);
   } finally {
     macosInputUpdating = false;
     macosInputAction.disabled = false;
@@ -556,7 +556,7 @@ async function updateAutostart(enabled: boolean, gameModeRequested: boolean): Pr
     autostartGameMode !== undefined &&
     !currentGameMode &&
     (gameModeRequested || autostartGameMode === true);
-  showAutostartStatus(mayRequestElevation ? '正在请求 Windows 管理员权限…' : '');
+  showAutostartStatus(mayRequestElevation ? 'Requesting Windows administrator permission…' : '');
   try {
     const result = await tauri.core.invoke<AutostartState>('set_autostart', {
       enabled,
@@ -568,7 +568,7 @@ async function updateAutostart(enabled: boolean, gameModeRequested: boolean): Pr
   } catch (error) {
     displayAutostart(autostartEnabled, autostartGameMode);
     showAutostartStatus(
-      typeof error === 'string' ? error : '更新开机自启动失败，请重试。',
+      typeof error === 'string' ? error : 'Failed to update launch at login. Please try again.',
       'error',
     );
   } finally {
@@ -592,7 +592,7 @@ async function savePreference(change: PreferenceChange): Promise<boolean> {
     status.hidden = true;
     return true;
   } catch (error) {
-    showError('保存设置失败。', error);
+    showError('Failed to save settings.', error);
     return false;
   }
 }
@@ -606,7 +606,7 @@ for (const { kind, input, output } of ranges) {
     if (queued) return;
     queued = true;
     saving = saving.then(async () => {
-      // 拖动快于设置更新时，跳过中间值，保留最后一次选择。
+      // When dragging outpaces settings updates, skip intermediate values and keep the last selection.
       while (pending !== undefined) {
         const value = pending;
         pending = undefined;

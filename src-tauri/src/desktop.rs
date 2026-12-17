@@ -271,7 +271,7 @@ fn resolve_saved_selection(
         RawSelectionField::Malformed => {
             saved.character_selection = RawSelectionField::Valid(fallback);
             SelectionResolution {
-                fallback_reason: Some("保存的角色选择格式异常，已恢复为内置角色".into()),
+                fallback_reason: Some("Saved character selection is malformed; restored the built-in character".into()),
                 repaired: true,
             }
         }
@@ -288,7 +288,7 @@ fn resolve_saved_selection(
                 saved.character_selection = RawSelectionField::Valid(fallback);
                 return SelectionResolution {
                     fallback_reason: Some(format!(
-                        "内置角色成员 \"{bad_member}\" 无效，已恢复为默认内置角色"
+                        "Built-in character member \"{bad_member}\" is invalid; restored the default built-in character"
                     )),
                     repaired: true,
                 };
@@ -311,7 +311,7 @@ fn resolve_saved_selection(
                         saved.character_selection = RawSelectionField::Valid(fallback);
                         SelectionResolution {
                             fallback_reason: Some(format!(
-                                "角色包 \"{bad_pack}\" 中未找到成员 \"{bad_member}\"，已恢复为内置角色"
+                                "Member \"{bad_member}\" not found in character pack \"{bad_pack}\"; restored the built-in character"
                             )),
                             repaired: true,
                         }
@@ -321,10 +321,10 @@ fn resolve_saved_selection(
                     let bad_pack = sel.pack_id.clone();
                     saved.character_selection = RawSelectionField::Valid(fallback);
                     let reason = if err.code == "ERR_PACK_NOT_FOUND" {
-                        format!("角色包 \"{bad_pack}\" 已被移除，已恢复为内置角色")
+                        format!("Character pack \"{bad_pack}\" was removed; restored the built-in character")
                     } else {
                         format!(
-                            "角色包 \"{bad_pack}\" 损坏或不兼容（{}），已恢复为内置角色",
+                            "Character pack \"{bad_pack}\" is corrupted or incompatible ({}); restored the built-in character",
                             err.code
                         )
                     };
@@ -513,25 +513,25 @@ impl Desktop {
 #[cfg(target_os = "linux")]
 fn switch_character_label(character: Character) -> &'static str {
     match character {
-        Character::一二 => "让布布交班",
-        Character::布布 => "让一二交班",
+        Character::一二 => "Hand Over to Bubu",
+        Character::布布 => "Hand Over to Yier",
     }
 }
 
 #[cfg(target_os = "linux")]
 fn exclusive_interact_label(character: Character) -> &'static str {
     match character {
-        Character::一二 => "补妆",
-        Character::布布 => "抠鼻屎",
+        Character::一二 => "Makeup",
+        Character::布布 => "Pick Nose",
     }
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn click_through_label(enabled: bool) -> &'static str {
     if enabled {
-        "关闭鼠标穿透"
+        "Disable Click-Through"
     } else {
-        "开启鼠标穿透"
+        "Enable Click-Through"
     }
 }
 
@@ -636,13 +636,13 @@ pub async fn set_autostart(
     game_mode: bool,
 ) -> Result<AutostartState, String> {
     if window.label() != "settings" {
-        return Err("请从桌宠设置调整开机自启动。".into());
+        return Err("Change launch at login from the pet's Settings.".into());
     }
     #[cfg(windows)]
     {
         static UPDATING: AtomicBool = AtomicBool::new(false);
         if UPDATING.swap(true, Ordering::Relaxed) {
-            return Err("正在更新开机自启动设置，请稍候。".into());
+            return Err("Launch-at-login setting is being updated. Please wait.".into());
         }
         struct ResetGuard;
         impl Drop for ResetGuard {
@@ -660,7 +660,7 @@ pub async fn set_autostart(
             )
         })
         .await
-        .map_err(|error| format!("无法更新开机自启动：{error}"))??;
+        .map_err(|error| format!("Could not update launch at login: {error}"))??;
         Ok(AutostartState {
             enabled: state.enabled,
             game_mode: state.game_mode,
@@ -690,7 +690,7 @@ pub fn set_macos_input(
     enabled: bool,
 ) -> Result<InputStatus, String> {
     if window.label() != "settings" {
-        return Err("请从桌宠设置调整键鼠同步".into());
+        return Err("Change input sync from the pet's Settings".into());
     }
     let app = window.app_handle();
     let paused = !enabled;
@@ -720,7 +720,7 @@ pub fn set_pet_preference(
     desktop: State<'_, Desktop>,
     change: PreferenceChange,
 ) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
+    let window = app.get_webview_window("main").ok_or("Pet window not found")?;
     match change {
         PreferenceChange::Character(value) => {
             return dispatch_character_activation(&app, &desktop, value.to_selection())
@@ -729,7 +729,7 @@ pub fn set_pet_preference(
         }
         PreferenceChange::Scale(scale) => {
             if !SCALE_RANGE.contains(&scale) {
-                return Err("不支持这个尺寸".into());
+                return Err("This size is not supported".into());
             }
             if scale == desktop.file.lock().unwrap().saved.preferences.scale {
                 return Ok(());
@@ -766,7 +766,7 @@ pub fn set_pet_preference(
         PreferenceChange::Scale(value) => file.saved.preferences.scale = value,
         PreferenceChange::Opacity(value) => {
             if !OPACITY_RANGE.contains(&value) {
-                return Err("透明度需在 10% 到 100% 之间".into());
+                return Err("Opacity must be between 10% and 100%".into());
             }
             if file.saved.preferences.opacity == value {
                 return Ok(());
@@ -780,7 +780,7 @@ pub fn set_pet_preference(
         PreferenceChange::UpdateMode(value) => file.saved.preferences.update_mode = value,
         PreferenceChange::RestReminder(value) => {
             if value.minutes == 0 {
-                return Err("提醒间隔至少为 1 分钟".into());
+                return Err("Reminder interval must be at least 1 minute".into());
             }
             let previous = file.saved.preferences.rest_reminder;
             if value == previous {
@@ -946,11 +946,11 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
         let exclusive = match legacy {
             Character::一二 => MenuActionSummary {
                 id: "makeup".into(),
-                label: "补妆".into(),
+                label: "Makeup".into(),
             },
             Character::布布 => MenuActionSummary {
                 id: "nosePick".into(),
-                label: "抠鼻屎".into(),
+                label: "Pick Nose".into(),
             },
         };
         return ActiveMenuMetadata {
@@ -960,17 +960,17 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
             theme: if legacy == Character::布布 { "cool" } else { "warm" },
             partner_selection: partner.to_selection(),
             switch_label: match partner {
-                Character::一二 => "让一二交班".into(),
-                Character::布布 => "让布布交班".into(),
+                Character::一二 => "Hand Over to Yier".into(),
+                Character::布布 => "Hand Over to Bubu".into(),
             },
             menu_actions: vec![
-                MenuActionSummary { id: "noodle".into(), label: "吃泡面".into() },
-                MenuActionSummary { id: "drumstick".into(), label: "吃鸡腿".into() },
-                MenuActionSummary { id: "tea".into(), label: "喝热茶".into() },
-                MenuActionSummary { id: "boba".into(), label: "喝珍珠奶茶".into() },
-                MenuActionSummary { id: "cheekRub".into(), label: "揉脸".into() },
-                MenuActionSummary { id: "stretch".into(), label: "伸懒腰".into() },
-                MenuActionSummary { id: "whistle".into(), label: "吹口哨".into() },
+                MenuActionSummary { id: "noodle".into(), label: "Eat Instant Noodles".into() },
+                MenuActionSummary { id: "drumstick".into(), label: "Eat Drumstick".into() },
+                MenuActionSummary { id: "tea".into(), label: "Drink Hot Tea".into() },
+                MenuActionSummary { id: "boba".into(), label: "Drink Boba Tea".into() },
+                MenuActionSummary { id: "cheekRub".into(), label: "Rub Cheeks".into() },
+                MenuActionSummary { id: "stretch".into(), label: "Stretch".into() },
+                MenuActionSummary { id: "whistle".into(), label: "Whistle".into() },
                 exclusive,
             ],
         };
@@ -996,7 +996,7 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
                     pack_id: pack.id,
                     member_id: partner.id,
                 },
-                switch_label: format!("让{}交班", partner.name),
+                switch_label: format!("Hand Over to {}", partner.name),
                 menu_actions: active.menu_actions,
             };
         }
@@ -1009,7 +1009,7 @@ fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
         is_builtin: true,
         theme: "warm",
         partner_selection: CharacterSelection::builtin_bubu(),
-        switch_label: "让布布交班".into(),
+        switch_label: "Hand Over to Bubu".into(),
         menu_actions: Vec::new(),
     }
 }
@@ -1804,7 +1804,7 @@ pub fn focus_existing(app: &AppHandle) {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if desktop.click_through.load(Ordering::Relaxed) {
             if let Err(error) = run_menu_action(app, MenuAction::DisablePassThrough) {
-                eprintln!("恢复桌宠点击失败: {error}");
+                eprintln!("Failed to restore pet clicks: {error}");
             }
         }
         let _ = set_visible(&window, &desktop, true);
@@ -1879,40 +1879,40 @@ fn rebuild_linux_context_menu(app: &AppHandle, desktop: &Desktop) -> tauri::Resu
     let pause = item(
         "pause-input",
         if paused {
-            "恢复键鼠响应"
+            "Resume Input Response"
         } else {
-            "暂停键鼠响应"
+            "Pause Input Response"
         },
     )?;
 
     let mut builder = MenuBuilder::new(app)
-        .text("settings", "设置…")
+        .text("settings", "Settings…")
         .separator()
         .items(&[&switch_character]);
 
     if meta.is_builtin {
         let character = Character::from_selection(&meta.selection).unwrap_or_default();
         let exclusive_interact = item("interact-exclusive", exclusive_interact_label(character))?;
-        let eat_menu = SubmenuBuilder::new(app, "吃点啥")
-            .text("interact-noodle", "吃泡面")
-            .text("interact-drumstick", "吃鸡腿")
+        let eat_menu = SubmenuBuilder::new(app, "Eat")
+            .text("interact-noodle", "Eat Instant Noodles")
+            .text("interact-drumstick", "Eat Drumstick")
             .build()?;
-        let drink_menu = SubmenuBuilder::new(app, "喝点啥")
-            .text("interact-tea", "喝热茶")
-            .text("interact-boba", "喝珍珠奶茶")
+        let drink_menu = SubmenuBuilder::new(app, "Drink")
+            .text("interact-tea", "Drink Hot Tea")
+            .text("interact-boba", "Drink Boba Tea")
             .build()?;
-        let do_menu = SubmenuBuilder::new(app, "做点啥")
-            .text("interact-cheek-rub", "揉脸")
-            .text("interact-stretch", "伸懒腰")
-            .text("interact-whistle", "吹口哨")
+        let do_menu = SubmenuBuilder::new(app, "Do")
+            .text("interact-cheek-rub", "Rub Cheeks")
+            .text("interact-stretch", "Stretch")
+            .text("interact-whistle", "Whistle")
             .items(&[&exclusive_interact])
             .build()?;
-        let interact_menu = SubmenuBuilder::new(app, "互动")
+        let interact_menu = SubmenuBuilder::new(app, "Interact")
             .items(&[&eat_menu, &drink_menu, &do_menu])
             .build()?;
         builder = builder.items(&[&interact_menu]);
     } else if !meta.menu_actions.is_empty() {
-        let mut sub = SubmenuBuilder::new(app, "互动");
+        let mut sub = SubmenuBuilder::new(app, "Interact");
         for action in &meta.menu_actions {
             let item_id = format!("act:{}:{}", meta.selection_version, action.id);
             sub = sub.text(item_id, &action.label);
@@ -1922,11 +1922,11 @@ fn rebuild_linux_context_menu(app: &AppHandle, desktop: &Desktop) -> tauri::Resu
     }
 
     let context_menu = builder
-        .text("visibility", "隐藏桌宠")
+        .text("visibility", "Hide Pet")
         .items(&[&pause])
-        .text("click-through", "开启鼠标穿透")
+        .text("click-through", "Enable Click-Through")
         .separator()
-        .text("quit", "退出")
+        .text("quit", "Quit")
         .build()?;
     *desktop.context_menu.lock().unwrap() = Some(ContextMenu {
         menu: context_menu,
@@ -1941,17 +1941,17 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
     let click_through = desktop.click_through.load(Ordering::Relaxed);
     let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
     let items = TrayItems {
-        visibility: item("visibility", "隐藏桌宠")?,
-        pause: item("pause-input", "暂停键鼠响应")?,
+        visibility: item("visibility", "Hide Pet")?,
+        pause: item("pause-input", "Pause Input Response")?,
         click_through: item("click-through", click_through_label(click_through))?,
     };
     let menu = MenuBuilder::new(app)
-        .text("settings", "设置…")
+        .text("settings", "Settings…")
         .separator()
         .items(&[&items.visibility, &items.pause, &items.click_through])
-        .text("reset-position", "重置位置")
+        .text("reset-position", "Reset Position")
         .separator()
-        .text("quit", "退出")
+        .text("quit", "Quit")
         .build()?;
     tray.set_menu(Some(menu))?;
     let _ = desktop.tray_items.set(items);
@@ -2148,9 +2148,9 @@ fn set_visible(window: &WebviewWindow, desktop: &Desktop, visible: bool) -> taur
     let _ = window.emit("pet-input-enabled", desktop.input_enabled());
     if let Some(items) = desktop.tray_items.get() {
         items.visibility.set_text(if visible {
-            "隐藏桌宠"
+            "Hide Pet"
         } else {
-            "显示桌宠"
+            "Show Pet"
         })?;
     }
     Ok(())
@@ -2252,14 +2252,14 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
             .map_err(|err| err.message)?;
         return Ok(());
     }
-    let window = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
+    let window = app.get_webview_window("main").ok_or("Pet window not found")?;
     let apply = || -> tauri::Result<()> {
         match action {
             MenuAction::Settings => {
                 let app = app.clone();
                 async_runtime::spawn(async move {
                     if let Err(error) = open_pet_settings(app).await {
-                        eprintln!("打开设置失败: {error}");
+                        eprintln!("Failed to open Settings: {error}");
                     }
                 });
             }
@@ -2288,9 +2288,9 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
             MenuAction::Pause | MenuAction::Resume => {
                 let paused = matches!(action, MenuAction::Pause);
                 let label = if paused {
-                    "恢复键鼠响应"
+                    "Resume Input Response"
                 } else {
-                    "暂停键鼠响应"
+                    "Pause Input Response"
                 };
                 desktop.paused.store(paused, Ordering::Relaxed);
                 let _ = window.emit("pet-input-enabled", desktop.input_enabled());
@@ -2439,7 +2439,7 @@ pub async fn open_pet_menu(
     viewport_height: Option<f64>,
 ) -> Result<(), String> {
     if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
+        return Err("Open the menu from the pet".into());
     }
     async_runtime::spawn_blocking(move || {
         show_pet_menu(&window, x, y, viewport_width, viewport_height)
@@ -2608,7 +2608,7 @@ pub async fn fit_pet_menu(
     layout_seq: u64,
 ) -> Result<bool, String> {
     if window.label() != "pet-menu" {
-        return Err("请从桌宠菜单调整尺寸".into());
+        return Err("Change size from the pet menu".into());
     }
     async_runtime::spawn_blocking(move || {
         apply_pet_menu_fit(
@@ -2815,7 +2815,7 @@ pub fn pet_menu_state(desktop: State<'_, Desktop>) -> PetMenuState {
 #[tauri::command]
 pub fn close_pet_menu(window: WebviewWindow, action: Option<MenuAction>) -> Result<(), String> {
     if window.label() != "pet-menu" {
-        return Err("请从桌宠菜单操作".into());
+        return Err("Use the pet menu for this action".into());
     }
     let app = window.app_handle().clone();
     if let Some(desktop) = app.try_state::<Desktop>() {
@@ -2848,7 +2848,7 @@ pub async fn open_pet_menu(
     _viewport_height: Option<f64>,
 ) -> Result<(), String> {
     if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
+        return Err("Open the menu from the pet".into());
     }
     let menu = window
         .state::<Desktop>()
@@ -2856,7 +2856,7 @@ pub async fn open_pet_menu(
         .lock()
         .unwrap()
         .as_ref()
-        .ok_or("找不到桌宠菜单")?
+        .ok_or("Pet menu not found")?
         .menu
         .clone();
     async_runtime::spawn_blocking(move || {
@@ -3627,17 +3627,17 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn formats_linux_context_menu_labels() {
-        assert_eq!(switch_character_label(Character::一二), "让布布交班");
-        assert_eq!(switch_character_label(Character::布布), "让一二交班");
-        assert_eq!(exclusive_interact_label(Character::一二), "补妆");
-        assert_eq!(exclusive_interact_label(Character::布布), "抠鼻屎");
+        assert_eq!(switch_character_label(Character::一二), "Hand Over to Bubu");
+        assert_eq!(switch_character_label(Character::布布), "Hand Over to Yier");
+        assert_eq!(exclusive_interact_label(Character::一二), "Makeup");
+        assert_eq!(exclusive_interact_label(Character::布布), "Pick Nose");
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn formats_tray_click_through_labels() {
-        assert_eq!(click_through_label(false), "开启鼠标穿透");
-        assert_eq!(click_through_label(true), "关闭鼠标穿透");
+        assert_eq!(click_through_label(false), "Enable Click-Through");
+        assert_eq!(click_through_label(true), "Disable Click-Through");
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -3783,7 +3783,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let store = CharacterPackStore::new(root.join("character-packs"));
 
-        // 1. Legacy file with only preferences.character = "布布"
+        // 1. Legacy file with only preferences.character set to Bubu (persisted as the Chinese name)
         let legacy_path = root.join("legacy-bubu.json");
         fs::write(
             &legacy_path,
@@ -3892,7 +3892,7 @@ mod tests {
         assert_eq!(res.fallback_reason, None);
         assert!(!res.repaired);
 
-        // 4. Uninstall pack while app is offline -> next startup falls back to 布布 with reason & preserves opacity
+        // 4. Uninstall pack while app is offline -> next startup falls back to Bubu with reason & preserves opacity
         store
             .uninstall_pack("example.sprouts", &CharacterSelection::builtin_yier())
             .unwrap();
@@ -3970,13 +3970,13 @@ mod tests {
         let custom_exit_manifest = serde_json::to_vec(&serde_json::json!({
             "apiVersion": 1,
             "id": "example.g3exit",
-            "name": "退场时长测试包",
+            "name": "Exit Duration Test Pack",
             "version": "1.0.0",
             "author": "Tester",
             "members": [
                 {
                     "id": "leaf",
-                    "name": "小叶",
+                    "name": "Leaf",
                     "model": "characters/a.json",
                     "actions": [{
                         "id": "bye",
@@ -3988,7 +3988,7 @@ mod tests {
                         }
                     }]
                 },
-                { "id": "bud", "name": "小芽", "model": "characters/b.json" }
+                { "id": "bud", "name": "Sprout", "model": "characters/b.json" }
             ]
         }))
         .unwrap();

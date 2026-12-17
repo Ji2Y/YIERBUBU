@@ -32,11 +32,11 @@ static NSMenu *petDockMenu(id delegate, SEL command, NSApplication *app) {
     (void)command;
     (void)app;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    [menu addItemWithTitle:@"设置…" action:@selector(openSettings:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@""].target = PetDockActions.class;
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItemWithTitle:@"显示桌宠" action:@selector(showPet:) keyEquivalent:@""].target = PetDockActions.class;
-    [menu addItemWithTitle:@"关闭鼠标穿透" action:@selector(disablePassThrough:) keyEquivalent:@""].target = PetDockActions.class;
-    [menu addItemWithTitle:@"重置位置" action:@selector(resetPosition:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:@"Show Pet" action:@selector(showPet:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:@"Disable Click-Through" action:@selector(disablePassThrough:) keyEquivalent:@""].target = PetDockActions.class;
+    [menu addItemWithTitle:@"Reset Position" action:@selector(resetPosition:) keyEquivalent:@""].target = PetDockActions.class;
     return menu;
 }
 

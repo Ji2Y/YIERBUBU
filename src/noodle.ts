@@ -4,7 +4,7 @@ import {
 } from './drawUtils';
 
 export const noodleEnterMs = 1_650;
-const noodleCycleMs = 300; // 还原 676.gif 3 帧 × 100ms 嗦面循环节拍
+const noodleCycleMs = 300; // Restores the slurping beat of 676.gif: 3 frames × 100ms
 const noodleCycles = 15;
 const noodleExitMs = 950;
 export const noodleDurationMs = noodleEnterMs + noodleCycleMs * noodleCycles;
@@ -413,7 +413,7 @@ function drawRightForkHuggingArm(
   ctx.save();
   ctx.globalAlpha *= alpha;
 
-  // 共享轮廓曲线：先铺满右侧胸腹与胖爪底色（严格收在躯干外描边内侧），再单次描出开放外边线。
+  // Shared outline curve: first fill the right chest/belly and chubby paw base color (strictly inside the torso's outer outline), then stroke the open outer edge once.
   const traceArmContour = (startX: number, startY: number) => {
     ctx.moveTo(startX, startY);
     ctx.bezierCurveTo(shX - 2.6, shY + 1.0 * (1 - raiseRatio), dipX + 2.4, dipY + 1.0 * (1 - raiseRatio), dipX - 2.0, dipY - 1.2);

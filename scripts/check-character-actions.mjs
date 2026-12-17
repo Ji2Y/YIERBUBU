@@ -64,8 +64,8 @@ function makeSeededRng(values) {
 // =============================================================================
 {
   const zeroPack = makeMockRuntime('example.zero', [
-    { id: 'leaf', name: '小叶' }, // actions omitted
-    { id: 'bud', name: '小芽', actions: [] }, // explicit empty array
+    { id: 'leaf', name: 'Leaf' }, // actions omitted
+    { id: 'bud', name: 'Bud', actions: [] }, // explicit empty array
   ]);
   for (const memberId of ['leaf', 'bud']) {
     const reg = new ActionRegistry(zeroPack, memberId);
@@ -94,11 +94,11 @@ function makeSeededRng(values) {
   const partialPack = makeMockRuntime('example.partial', [
     {
       id: 'leaf',
-      name: '小叶',
+      name: 'Leaf',
       actions: [
         {
           id: 'pet_head',
-          label: '摸头',
+          label: 'Pat Head',
           triggers: [{ type: 'pointer', area: 'head', gesture: 'drag' }],
           behavior: { bindings: [{ input: 'drag.dx', range: [-30, 30], target: 'head.rotationDeg', values: [-10, 10] }] },
         },
@@ -106,18 +106,18 @@ function makeSeededRng(values) {
     },
     {
       id: 'bud',
-      name: '小芽',
+      name: 'Bud',
       actions: [
         {
           id: 'pinch',
-          label: '捏脸',
+          label: 'Cheek Pinch',
           triggers: [{ type: 'pointer', area: 'cheek', gesture: 'drag' }],
           behavior: { bindings: [{ input: 'drag.dy', range: [-20, 20], target: 'cheek.scaleY', values: [0.9, 1.2] }] },
         },
         {
           id: 'rub_menu_only',
-          label: '揉脸',
-          triggers: [{ type: 'menu', label: '揉脸' }],
+          label: 'Cheek Rub',
+          triggers: [{ type: 'menu', label: 'Cheek Rub' }],
           behavior: { target: 'head.rotationDeg', keyframes: [[0, 0], [300, 8], [600, 0]] },
         },
       ],
@@ -214,13 +214,13 @@ for (let mask = 0; mask < 8; mask++) {
       actions: [
         {
           id: 'sway',
-          label: '晃尾巴',
+          label: 'Wag Tail',
           triggers: [{ type: 'idle', afterMs: 60_000, priority: 1, loop: true }],
           behavior: { target: 'tail.rotationDeg', keyframes: [[0, 0], [600, 15], [1200, 0]], loop: true },
         },
         {
           id: 'deep_nap',
-          label: '深睡',
+          label: 'Deep Nap',
           triggers: [{ type: 'idle', afterMs: 180_000, priority: 3, loop: true }],
           behavior: { target: 'head.y', keyframes: [[0, 0], [800, 12]], loop: true },
         },
@@ -247,13 +247,13 @@ for (let mask = 0; mask < 8; mask++) {
       actions: [
         {
           id: 'flick',
-          label: '抖耳朵',
+          label: 'Twitch Ears',
           triggers: [{ type: 'random', intervalMs: 15_000, chance: 0.5, weight: 1, cooldownMs: 45_000 }],
           behavior: { target: 'ear.rotationDeg', keyframes: [[0, 0], [80, -12], [160, 0]] },
         },
         {
           id: 'hop',
-          label: '小跳',
+          label: 'Little Hop',
           triggers: [{ type: 'random', intervalMs: 15_000, chance: 0.5, weight: 3, cooldownMs: 30_000 }],
           behavior: { target: 'body.y', keyframes: [[0, 0], [120, -10], [240, 0]] },
         },
@@ -299,8 +299,8 @@ for (let mask = 0; mask < 8; mask++) {
   const builtin = makeMockRuntime(
     BUILTIN_PACK_ID,
     [
-      { id: BUILTIN_MEMBER_YIER, name: '一二', actions: BUILTIN_YIER_ACTIONS },
-      { id: BUILTIN_MEMBER_BUBU, name: '布布', actions: BUILTIN_BUBU_ACTIONS },
+      { id: BUILTIN_MEMBER_YIER, name: 'Yier', actions: BUILTIN_YIER_ACTIONS },
+      { id: BUILTIN_MEMBER_BUBU, name: 'Bubu', actions: BUILTIN_BUBU_ACTIONS },
     ],
     BUILTIN_HANDOFFS,
   );

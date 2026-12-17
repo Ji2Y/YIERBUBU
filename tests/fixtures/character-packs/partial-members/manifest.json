@@ -1,18 +1,18 @@
 {
   "apiVersion": 1,
   "id": "example.partial.members",
-  "name": "成员独立注册样例",
+  "name": "Per-member registration sample",
   "version": "1.0.0",
   "author": "YIERBUBU Examples",
   "members": [
     {
       "id": "leaf",
-      "name": "小叶",
+      "name": "Leaf",
       "model": "characters/a.json",
       "actions": [
         {
           "id": "pet_crown",
-          "label": "摸头顶",
+          "label": "Pat head",
           "triggers": [
             {
               "type": "pointer",
@@ -45,12 +45,12 @@
     },
     {
       "id": "bud",
-      "name": "小芽",
+      "name": "Bud",
       "model": "characters/b.json",
       "actions": [
         {
           "id": "pinch_cheek",
-          "label": "捏脸颊",
+          "label": "Pinch cheek",
           "triggers": [
             {
               "type": "pointer",
@@ -81,11 +81,11 @@
         },
         {
           "id": "menu_rub",
-          "label": "揉脸",
+          "label": "Rub cheek",
           "triggers": [
             {
               "type": "menu",
-              "label": "揉脸"
+              "label": "Rub cheek"
             }
           ],
           "behavior": {

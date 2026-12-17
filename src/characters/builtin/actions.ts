@@ -35,51 +35,51 @@ const randomTrigger = (weight: number) =>
 const BUILTIN_SHARED_ACTIONS: readonly ActionRegistration[] = Object.freeze([
   Object.freeze({
     id: 'cheekPinch',
-    label: '捏脸',
+    label: 'Cheek Pinch',
     triggers: Object.freeze([Object.freeze({ type: 'pointer' as const, area: 'cheek', gesture: 'drag' as const })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'cheekPinch' }),
   }),
   Object.freeze({
     id: 'headRub',
-    label: '揉头',
+    label: 'Head Rub',
     triggers: Object.freeze([Object.freeze({ type: 'pointer' as const, area: 'head', gesture: 'drag' as const })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'headRub' }),
   }),
   Object.freeze({
     id: 'tea',
-    label: '喝热茶',
+    label: 'Drink Hot Tea',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '喝热茶' }),
+      Object.freeze({ type: 'menu' as const, label: 'Drink Hot Tea' }),
       randomTrigger(2),
     ]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'tea', durationMs: BUILTIN_TIMINGS.teaDurationMs }),
   }),
   Object.freeze({
     id: 'boba',
-    label: '喝珍珠奶茶',
+    label: 'Drink Bubble Tea',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '喝珍珠奶茶' }),
+      Object.freeze({ type: 'menu' as const, label: 'Drink Bubble Tea' }),
       randomTrigger(2),
     ]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'boba', durationMs: BUILTIN_TIMINGS.bobaDurationMs }),
   }),
   Object.freeze({
     id: 'noodle',
-    label: '吃泡面',
-    triggers: Object.freeze([Object.freeze({ type: 'menu' as const, label: '吃泡面' })]),
+    label: 'Eat Cup Noodles',
+    triggers: Object.freeze([Object.freeze({ type: 'menu' as const, label: 'Eat Cup Noodles' })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'noodle', durationMs: BUILTIN_TIMINGS.noodleDurationMs }),
   }),
   Object.freeze({
     id: 'drumstick',
-    label: '吃鸡腿',
-    triggers: Object.freeze([Object.freeze({ type: 'menu' as const, label: '吃鸡腿' })]),
+    label: 'Eat Drumstick',
+    triggers: Object.freeze([Object.freeze({ type: 'menu' as const, label: 'Eat Drumstick' })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'drumstick', durationMs: BUILTIN_TIMINGS.drumstickDurationMs }),
   }),
   Object.freeze({
     id: 'cheekRub',
-    label: '揉脸',
+    label: 'Cheek Rub',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '揉脸' }),
+      Object.freeze({ type: 'menu' as const, label: 'Cheek Rub' }),
       randomTrigger(2),
       Object.freeze({ type: 'restReminder' as const, phase: 'start' as const }),
     ]),
@@ -87,9 +87,9 @@ const BUILTIN_SHARED_ACTIONS: readonly ActionRegistration[] = Object.freeze([
   }),
   Object.freeze({
     id: 'stretch',
-    label: '伸懒腰',
+    label: 'Stretch',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '伸懒腰' }),
+      Object.freeze({ type: 'menu' as const, label: 'Stretch' }),
       randomTrigger(2),
       Object.freeze({ type: 'restReminder' as const, phase: 'acknowledge' as const }),
     ]),
@@ -97,40 +97,40 @@ const BUILTIN_SHARED_ACTIONS: readonly ActionRegistration[] = Object.freeze([
   }),
   Object.freeze({
     id: 'whistle',
-    label: '吹口哨',
+    label: 'Whistle',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '吹口哨' }),
+      Object.freeze({ type: 'menu' as const, label: 'Whistle' }),
       randomTrigger(1),
     ]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'whistle', durationMs: BUILTIN_TIMINGS.whistleDurationMs }),
   }),
   Object.freeze({
     id: 'fishing',
-    label: '摸鱼',
+    label: 'Slack Off',
     triggers: Object.freeze([Object.freeze({ type: 'idle' as const, afterMs: BUILTIN_TIMINGS.idleDelayMs, priority: 1, loop: true })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'fishing' }),
   }),
   Object.freeze({
     id: 'phone',
-    label: '偷偷玩手机',
+    label: 'Sneak Phone',
     triggers: Object.freeze([Object.freeze({ type: 'idle' as const, afterMs: BUILTIN_TIMINGS.idleDelayMs, priority: 1, loop: true })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'phone' }),
   }),
   Object.freeze({
     id: 'sleep',
-    label: '打瞌睡',
+    label: 'Doze Off',
     triggers: Object.freeze([Object.freeze({ type: 'idle' as const, afterMs: BUILTIN_TIMINGS.deepSleepIdleMs, priority: 2, loop: true })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'sleep' }),
   }),
   Object.freeze({
     id: 'entrance',
-    label: '粗现',
+    label: 'Pop Up',
     triggers: Object.freeze([Object.freeze({ type: 'entrance' as const })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'entrance', durationMs: BUILTIN_TIMINGS.entranceMs }),
   }),
   Object.freeze({
     id: 'exit',
-    label: '蹬桌下班',
+    label: 'Kick Off Desk to Clock Out',
     triggers: Object.freeze([Object.freeze({ type: 'exit' as const })]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'exit', durationMs: BUILTIN_TIMINGS.exitMs }),
   }),
@@ -140,9 +140,9 @@ export const BUILTIN_YIER_ACTIONS: readonly ActionRegistration[] = Object.freeze
   ...BUILTIN_SHARED_ACTIONS,
   Object.freeze({
     id: 'makeup',
-    label: '补妆',
+    label: 'Touch Up Makeup',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '补妆' }),
+      Object.freeze({ type: 'menu' as const, label: 'Touch Up Makeup' }),
       randomTrigger(2),
     ]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'makeup', durationMs: BUILTIN_TIMINGS.makeupDurationMs }),
@@ -153,9 +153,9 @@ export const BUILTIN_BUBU_ACTIONS: readonly ActionRegistration[] = Object.freeze
   ...BUILTIN_SHARED_ACTIONS,
   Object.freeze({
     id: 'nosePick',
-    label: '抠鼻屎',
+    label: 'Pick Nose',
     triggers: Object.freeze([
-      Object.freeze({ type: 'menu' as const, label: '抠鼻屎' }),
+      Object.freeze({ type: 'menu' as const, label: 'Pick Nose' }),
       randomTrigger(2),
     ]),
     behavior: Object.freeze({ kind: 'builtin' as const, handler: 'nosePick', durationMs: BUILTIN_TIMINGS.nosePickDurationMs }),

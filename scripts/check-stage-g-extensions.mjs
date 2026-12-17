@@ -199,18 +199,18 @@ function buildStageGPack() {
   const manifest = {
     apiVersion: 1,
     id: 'example.stageg',
-    name: '阶段G扩展样包',
+    name: 'Stage G extension sample pack',
     version: '1.0.0',
     author: 'StageG',
     members: [
       {
         id: 'leaf',
-        name: '小叶',
+        name: 'Leaf',
         model: 'characters/a.json',
         actions: [
           {
             id: 'pinch_soft',
-            label: '软捏脸',
+            label: 'Soft cheek squish',
             triggers: [{ type: 'pointer', area: 'soft_cheek', gesture: 'drag' }],
             behavior: {
               bindings: [
@@ -223,8 +223,8 @@ function buildStageGPack() {
           },
           {
             id: 'sip_cup',
-            label: '喝口茶',
-            triggers: [{ type: 'menu', label: '喝口茶' }],
+            label: 'Sip tea',
+            triggers: [{ type: 'menu', label: 'Sip tea' }],
             behavior: {
               durationMs: 1400,
               tracks: [
@@ -238,8 +238,8 @@ function buildStageGPack() {
           },
           {
             id: 'wear_glasses',
-            label: '戴眼镜',
-            triggers: [{ type: 'menu', label: '戴眼镜' }],
+            label: 'Put on glasses',
+            triggers: [{ type: 'menu', label: 'Put on glasses' }],
             behavior: {
               durationMs: 900,
               tracks: [
@@ -278,7 +278,7 @@ function buildStageGPack() {
       },
       {
         id: 'bud',
-        name: '小芽',
+        name: 'Bud',
         model: 'characters/b.json',
         actions: [
           {

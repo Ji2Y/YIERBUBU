@@ -44,7 +44,7 @@ export interface PawMotion {
   mouseGrip?: number;
 }
 
-// 空闲爪跟着上身平移，为正在按中间一列的爪子留出空间。
+// The idle paw shifts with the upper body, making room for the paw pressing the middle column.
 export function typingHover(side: Hand, shift: number, brace: number): Point {
   const x = side === 'left' ? 78 : 162;
   return bearToScene.transformPoint({ x: mix(x + shift, 125, brace), y: 179 });
@@ -109,7 +109,7 @@ function makeHeadPaths(segments: readonly number[][]): HeadPaths {
   };
 }
 
-// 揉头时共用一二的侧脸。最后两段曲线单独绘制，让布布的下巴线接到肩部。
+// Head rub shares Yier's side face. The last two curve segments are drawn separately so Bubu's chin line joins the shoulder.
 const sideHeadSegments = [
   [57, 142],
   [47, 137, 44, 125, 49, 111],
@@ -142,7 +142,7 @@ const leftRubMask = new Path2D(
 export const sideHead = makeHeadPaths(sideHeadSegments);
 export const bubuHead = makeHeadPaths(bubuHeadSegments);
 
-// 从原画右下颌反向沿轮廓取点。镜像后，每段仍对应左侧脸的同一处耳根、腮帮或下巴。
+// Take points along the outline in reverse from the original lower-right jaw. After mirroring, each segment still maps to the same ear root, cheek or chin on the left side face.
 const headMirrorWidth = 244;
 function mirrorHeadSegments(left: readonly number[][]) {
   const [jawX, jawY] = left[6].slice(-2);
@@ -167,9 +167,9 @@ function makeTypingTurnPose(character: Character, t: number, rub = 0, gather = 0
   const segments = t === 0 ? left : left.map((segment, i) => segment.map((value, j) => mix(value, right[i][j], t)));
   const paths = bubu && rub ? bubuHeadWhileRubbing(rub, segments)
     : t === 0 ? (bubu ? bubuHead : sideHead) : makeHeadPaths(segments);
-  // 转头经过正中时，耳根线平滑过渡，避免缩小裁剪把耳底细线截成半截。
+  // When the head turns through center, the ear-root line transitions smoothly, so shrinking the clip doesn't cut the thin ear-bottom line in half.
   const exposure = smoothStep(Math.abs(1 - 2 * t));
-  // 摸鱼唤醒时，头部转向与椅子回转会重叠。耳廓、裁剪和命中区域共用同一对耳心。
+  // When waking from slacking off, the head turn overlaps with the chair swivel. The ear, clip and hit area share the same pair of ear centers.
   const farX = bubu ? 66 : 67;
   const leftEar = mixPoint({
     x: mix(mix(farX, 67, rub), headMirrorWidth - nearEarX, t),
@@ -201,7 +201,7 @@ function makeTypingTurnPose(character: Character, t: number, rub = 0, gather = 0
     ears.addPath(ear);
     if (isFront && exposure > 0.01) {
       frontClip = ear;
-      // 沿额头法线方向将耳廓外移并裁切在原耳廓内，使耳底始终以圆润凸弧平滑显隐，避免内凹咬缺或半透明发灰。
+      // Push the ear outward along the forehead normal and clip it inside the original ear, so the ear bottom always fades in and out as a smooth rounded convex arc, avoiding concave bites or semi-transparent graying.
       const shift = 11 * (1 - exposure);
       frontEar = new Path2D();
       frontEar.ellipse(x + (isLeft ? -shift : shift), y - shift, rx, ry, angle, 0, 2 * Math.PI);
@@ -214,12 +214,12 @@ function makeTypingTurnPose(character: Character, t: number, rub = 0, gather = 0
   return { paths, yierEars: { ears, frontEar, frontClip }, hitPath };
 }
 
-// 只缓存实际画过的角度；长按和反复换键可以复用同一组轮廓及命中区域。
+// Only cache angles that were actually drawn; long presses and repeated key changes can reuse the same outlines and hit areas.
 const turnSteps = 128;
 const typingTurnPoses: Record<Character, ReturnType<typeof makeTypingTurnPose>[]> = { 一二: [], 布布: [] };
 
 function getTypingTurnPose(character: Character, turn: number, rub: number, gather: number, align: number) {
-  // 转椅每帧的耳位不同，不能复用只按转头角度缓存的常规坐姿。
+  // The ear position differs every frame while swiveling, so the regular sitting pose cached by head-turn angle alone can't be reused.
   if (gather || align) return makeTypingTurnPose(character, turn, rub, gather, align);
   const index = Math.round(turn * turnSteps);
   if (index === 0) return undefined;
@@ -264,7 +264,7 @@ const nearEarX = 173;
 const nearEarTilt = 0.35;
 const earFurRadiusX = 13;
 const earFurRadiusY = 13.5;
-// 头线延伸到耳廓的内沿，只在耳内留白。
+// The head line extends to the inner edge of the ear, leaving blank space only inside the ear.
 function makeEarClip(x: number, y: number, tilt = nearEarTilt): Path2D {
   const clip = new Path2D();
   clip.rect(0, 0, 240, 200);
@@ -335,7 +335,7 @@ function drawRubbingPaw(ctx: CanvasRenderingContext2D, rub: HeadRubMotion, chara
   ctx.translate(77 + rub.x * 0.09 - rub.y * 0.06 - 6 * (1 - rub.amount), 43 + rub.y * 0.12);
   ctx.rotate(-0.1 + rub.y * 0.0035 - rub.x * 0.001);
   ctx.scale(1, 0.76 + rub.y * 0.0013);
-  // 只保留贴着额头的爪尖和一小段斜向前臂，淡出截短的腕部。
+  // Keep only the paw tip against the forehead and a short diagonal forearm, fading out the truncated wrist.
   if (pawPaint?.character !== character) {
     const fill = ctx.createLinearGradient(-34, 0, -23, 0);
     fill.addColorStop(0, `${pawColor}00`);
@@ -372,7 +372,7 @@ function drawSweat(ctx: CanvasRenderingContext2D, { elapsedMs, opacity }: SweatM
   drawSweatDrop(ctx, 156 + 12 * slide, 72 + 16 * slide, mix(0.8, 1.3, slide),
     opacity * (1 - smoothStep((phase - 0.82) / 0.18)));
 
-  // 第一滴滑到太阳穴时，额头上又冒出一颗小汗滴。
+  // When the first drop slides to the temple, a small sweat drop pops out on the forehead.
   if (phase > 0.62) {
     const next = (phase - 0.62) / 0.38;
     drawSweatDrop(ctx, 148 + 4 * next, 68 + 6 * next, 0.8, opacity * Math.sin(Math.PI * next));
@@ -417,11 +417,11 @@ function drawHead(
   const rightForward = right?.forwardReach ?? 0;
   const lean = 4 * Math.max(left.forwardReach, rightForward) + 2 * Math.min(left.forwardReach, rightForward);
   const pressDrop = 1.5 * Math.max(left.pressDepth, 0.53 * rightPress);
-  // 双爪伸出时由躯干撑高颈部。触键时头仍然会跟着按键深度轻点。
+  // When both paws reach out, the torso props up the neck. On key touch, the head still nods lightly with the key depth.
   const pairedNod = 1 + 1.4 * Math.max(left.forwardReach, rightForward) + 0.8 * Math.max(left.pressDepth, rightPress);
   const keyNod = lookingDown ? 2 * Math.max(leftKeyReach, rightReach) : 0;
   const drop = mix(headDrop + lean + pressDrop, pairedNod, bothExtended) - neckLift + keyNod;
-  // 右爪敲近键时只轻点头，越往外够才略微侧转，颈部仍贴着身体。
+  // When the right paw hits a near key, the head only nods lightly; it turns slightly only for farther reaches, with the neck staying close to the body.
   const angle = -0.035 * leftTurn - 0.018 * leftPress + 0.021 * rightTurn + 0.005 * rightPress * (right?.headTurn ?? 0);
   const squeeze = rub.amount * clamp(0.30 + rub.y / 115, 0, 1);
 
@@ -474,7 +474,7 @@ function drawHead(
     : paths === sideHead ? sideHeadHitArea
     : paths === bubuHead ? bubuSideHitArea
     : headWithEars(outline, { x: bubuLeftEarX, y: 40 }, restingNearEar));
-  // 抬爪时按朝左的原帧排列耳朵、脸颊和视线。
+  // When a paw lifts, arrange the ears, cheeks and gaze using the original left-facing frame.
   const mirrored = facing === 'right';
   const leftEarX = mirrored ? 57 : swivelLeftEar.x;
   const leftEarY = mirrored ? 50 : swivelLeftEar.y;
@@ -519,7 +519,7 @@ function drawHead(
     y: mix(130.5 + blushDrop + cheekDip - 2 * turn, 117, rub.amount) + rubFaceY,
   };
   const cheekTurn = turn * (1 - rub.amount);
-  // 转向画面右侧时，左脸颊逐渐完整露出，右脸颊沿脸侧收窄。
+  // When turning toward the right of the frame, the left cheek gradually shows fully while the right cheek narrows along the side of the face.
   oval(ctx, mix(leftBlush.x, mirrored ? 82 : 65, gather) - 7 * align,
     mix(leftBlush.y, mirrored ? 124 : 112, gather) - 0.5 * align,
     centered ? 14.5 : 14.2 + 1.4 * cheekTurn, centered ? 14.7 : 14.8, centered ? 0 : -0.19 * (1 - cheekTurn));
@@ -541,7 +541,7 @@ function drawHead(
       );
     }
     ctx.stroke(paths.cheeks);
-    // 下巴描边保持同一宽度，进入胸口或手臂的部分由身体轮廓裁掉。
+    // Keep the chin stroke at the same width; the part entering the chest or arm is clipped by the body outline.
     if (!sleep || sleep.pawFold < 0.7) {
       const toHead = transform.inverse();
       for (const body of bodyPaths ?? []) {
@@ -580,7 +580,7 @@ function drawHead(
     ctx.globalAlpha *= 1 - rub.amount;
     const baseGazeX = centered ? 11 : -2 * leftTurn - 2.4 * left.mouseReach + 1.2 * rightTurn;
     const baseGazeY = 2.5 * dip + left.mouseReach + (lookingDown ? 6 : 0);
-    // 左侧原画的嘴心在 x=111，右侧镜像在 x=133；眼睛和嘴共用这段位移。
+    // In the original left-side art the mouth center is at x=111, and its right-side mirror is at x=133; the eyes and mouth share this offset.
     const gazeX = baseGazeX + (phone?.gazeX ?? 0) + (gazeOffset?.x ?? 0) + 2 * faceTurn;
     const gazeY = baseGazeY + (phone?.gazeY ?? sleep?.gazeY ?? 0) + (gazeOffset?.y ?? 0);
     ctx.translate(mix(gazeX, mirrored ? 20 : 4, gather) - 7 * align, mix(gazeY, -7, gather) - align);
@@ -688,7 +688,7 @@ function torsoPaths(
     }
   }
 
-  // 胸腹顶部与前爪相接的边缘藏在角色内部，只填色；控制点伸入臂根中线以无缝衔接截断后的手臂填色。
+  // The edge where the chest-belly top meets the front paws is hidden inside the character and only filled; the control points reach the arm-root center line to blend seamlessly with the truncated arm fill.
   const torso = new Path2D(edge);
   if (right) {
     torso.bezierCurveTo(
@@ -708,8 +708,8 @@ function torsoPaths(
 
 const palmRadius = 11.5;
 const gripRadius = 10.5;
-const crossover = 0.5; // 抬爪越过键盘后沿时切换前后绘制层。
-// 弯曲角用弧度表示。抬起时屈臂，接触键帽或按下鼠标时略微伸直。
+const crossover = 0.5; // switch between front and back draw layers when a paw lifts past the keyboard's back edge.
+// Bend angles are in radians. The arm bends when lifting and straightens slightly when touching a keycap or pressing the mouse.
 const keyBend = { rest: 0.28, lift: 0.14, press: 0.08, across: 0.06 };
 const mouseBend = { rest: 0.15, lift: 0.10, press: 0.08 };
 const aRestPoint = sceneToBear.transformPoint(referenceKeyPoint(0));
@@ -731,7 +731,7 @@ function pawPaths(pose: PawPose, overlap: number): Silhouette {
   arm.arc(palm.x, palm.y, palmRadius, angle - Math.PI, angle, true);
   arm.bezierCurveTo(innerWrist.x, innerWrist.y, innerControl.x, innerControl.y, innerShoulder.x, innerShoulder.y);
 
-  // 填色延伸到胸口内部，抬爪过程中肩部和胸口也会相接。
+  // The fill extends inside the chest, so the shoulder and chest also join while a paw lifts.
   const filledArm = new Path2D(arm);
   filledArm.lineTo(chest.x, chest.y);
   filledArm.closePath();
@@ -749,7 +749,7 @@ function posePaw(
   const key = motion ? toBear.transformPoint(motion.aim) : aRestPoint;
   const x = mirrored ? 240 - key.x : key.x;
   const radius = mix(palmRadius, gripRadius, mouseReach);
-  // 抬起时先屈臂，掌尖沿弧线移到键帽上方。够鼠标时肩膀先行，掌心随后搭上去。
+  // When lifting, bend the arm first and move the paw tip along an arc above the keycap. When reaching the mouse, the shoulder leads and the palm lands afterward.
   const weight = smoothStep(reach / crossover);
   const tipRadius = radius * weight * (1 - mouseGrip);
   const readyY = aRestPoint.y - 10;
@@ -760,8 +760,8 @@ function posePaw(
   };
   const rootX = mix(78 + clamp((x - 78) * 0.46, -10, 19) * reach, 68, mouseReach);
   const baseRootY = 143 - neckLift - 3 * mouseReach;
-  // 手臂向外侧摆开时，肩根随外摆正弦下沉，使肩上缘保持在真实肩颈高度，不从后脑勺/脸颊中部伸出，
-  // 同时让腋下自然落到键盘后沿附近，避免露出多余的躯干侧边线。
+  // When the arm swings outward, the shoulder root sinks sinusoidally with the swing, keeping the shoulder's upper edge at the real shoulder-neck height so it doesn't stick out of the back of the head or middle of the cheek,
+  // while the armpit falls naturally near the keyboard's back edge, avoiding extra torso side lines.
   const outwardSin = Math.sin(Math.max(0, Math.atan2(rootX - target.x, Math.max(12, target.y - baseRootY))));
   const root = {
     x: rootX,
@@ -770,13 +770,13 @@ function posePaw(
   const dx = target.x - root.x;
   const dy = target.y - root.y;
   const distance = Math.hypot(dx, dy);
-  // 前臂是一段等宽的弧，bend 是弧的半角。距离越短，弯曲上限越小，避免内缘折回。
+  // The forearm is an arc of constant width, and bend is the arc's half-angle. The shorter the distance, the smaller the bend limit, avoiding the inner edge folding back.
   const acrossChest = smoothStep((dx - 5) / 36);
   const keyFlex = keyBend.rest + keyBend.lift * lift - keyBend.press * pressDepth - keyBend.across * acrossChest;
   const gripFlex = mouseBend.rest + mouseBend.lift * lift - mouseBend.press * pressDepth;
   const flex = mix(keyFlex, gripFlex, mouseGrip);
   const bend = Math.min(flex, Math.max(0, distance - tipRadius) / (2 * (radius + 5))) * weight;
-  // 弯腕改变了掌尖的方向。由按键反解掌心，握鼠标时目标本身就是掌心。
+  // Bending the wrist changes the direction of the paw tip. Solve the palm center from the key; when gripping the mouse, the target itself is the palm center.
   const wrist = Math.atan2(-dx, dy) - bend + Math.asin(tipRadius * Math.sin(bend) / Math.max(1, distance));
   const angle = mix(-1.05, wrist, weight);
   const palm = offset(target, { x: Math.sin(angle), y: -Math.cos(angle) }, tipRadius);
@@ -786,7 +786,7 @@ function posePaw(
   const shoulder = offset(root, across, -radius);
   const rawInnerShoulder = offset(root, across, radius);
 
-  // 两侧同心圆弧的弦长相差 4r·sin(bend)。将圆弧转成三次贝塞尔，末端与圆掌相切。
+  // The chord lengths of the two concentric arcs differ by 4r*sin(bend). Convert the arcs to cubic Beziers, with the ends tangent to the round palm.
   const length = Math.hypot(palm.x - root.x, palm.y - root.y);
   const spread = 2 * radius * Math.sin(bend);
   const tangentScale = 2 / (3 * (1 + Math.cos(bend)));
@@ -794,8 +794,8 @@ function posePaw(
   const rawInnerTangent = (length - spread) * tangentScale;
   const rawInnerControl = offset(rawInnerShoulder, along, rawInnerTangent);
 
-  // 外探时截断内侧圆弧到自然腋下高度；仅当掌心内缘明显低于肩根且未大幅横向外伸时截断，
-  // 避免后排短臂（如 Pause / PgDn）或横向外伸（如握鼠标）将躯干边线外拉或断开。
+  // When reaching outward, truncate the inner arc at the natural armpit height; only truncate when the palm's inner edge is clearly below the shoulder root and the arm doesn't extend far sideways,
+  // to keep short back-row arms (such as Pause / PgDn) or sideways reaches (such as gripping the mouse) from pulling the torso edge outward or breaking it.
   const wristAcross = { x: Math.cos(angle), y: Math.sin(angle) };
   const innerPalm = offset(palm, wristAcross, radius);
   const outward = smoothStep((90 - rawInnerShoulder.x) / 12);
@@ -819,8 +819,8 @@ function posePaw(
       innerTangent = rawInnerTangent * (1 - trim);
     }
   }
-  // 敲键时将躯干侧边锚点沉到键盘后沿下方，避免在手臂内侧露出竖直躯干边线；
-  // 握鼠标时仍贴紧 innerShoulder，保持鼠标侧躯干轮廓闭合。
+  // When typing, sink the torso side anchor below the keyboard's back edge, avoiding a vertical torso edge line showing inside the arm;
+  // when gripping the mouse, stay close to innerShoulder, keeping the torso outline on the mouse side closed.
   const hiddenArmpit = { x: Math.max(82, shoulder.x + 5), y: 171 };
   const mixedArmpit = mixPoint(hiddenArmpit, innerShoulder, outward);
   const armpit = { x: mixedArmpit.x, y: mix(Math.max(mixedArmpit.y, 171), mixedArmpit.y, mouseReach) };
@@ -841,7 +841,7 @@ function posePaw(
   };
 }
 
-// 没有左爪目标时，颈部抬升为零，待机姿势与身体倾斜无关。
+// With no left-paw target, the neck lift is zero, and the idle pose is independent of body tilt.
 const restingPaw = posePaw(null, 0, false, 0, sceneToBear);
 // WebKit can round a reused path differently under a moving camera.
 // Reuse only the untransformed resting pose on the regular desk.
@@ -868,7 +868,7 @@ function drawPaws(
     ctx.globalAlpha *= opacity;
   }
   if ((left.reach >= crossover) === above) {
-    // 握鼠标时肩位向外打开，把轮廓延伸到脸颊后方，转头够键时也能接上身体。
+    // When gripping the mouse, the shoulder opens outward, extending the outline behind the cheek so it still joins the body when the head turns to reach keys.
     const paw = paintSilhouette(ctx, bodyPaths?.[0] === restingTorso.fill
       ? restingArm : pawPaths(left, Math.max(overlap, left.mouseReach)));
     bodyPaths?.push(paw);
@@ -931,7 +931,7 @@ export function drawWorkstation(
 
 const identityScale = new DOMMatrix();
 
-// 只复用最近一次打字姿势的矩阵；握鼠标时另算重心。
+// Only reuse the matrix of the most recent typing pose; the center of gravity is computed separately when gripping the mouse.
 let typingPose: { x: number; y: number; body: DOMMatrix; inverse: DOMMatrix } | undefined;
 
 // Chair and mouse are separated on the empty canvas, but belong on opposite
@@ -1043,15 +1043,15 @@ export function drawBearScene(
   const idleBusy = phone ? phone.pawBlend : tea ? tea.armReach : boba ? boba.armReach : noodle ? noodle.armReach : drumstick ? drumstick.armReach : sleep ? sleep.pawFold : 0;
   const pawFree = 1 - idleBusy;
   const leftReach = smoothStep(leftMotion?.swing ?? 0) * pawFree;
-  // 抠鼻的爪子收回来时，画面右侧的爪子才逐渐接过按键。
+  // Only after the nose-picking paw retracts does the paw on the right of the frame gradually take over key presses.
   const rightReach = smoothStep(rightMotion?.swing ?? 0) * pawFree * (1 - (nosePick?.lift ?? 0));
   const mouseReach = leftReach * (leftMotion?.mouseGrip ?? 0);
   const leftKeyReach = leftReach - mouseReach;
   const bothExtended = smoothStep(Math.min(leftKeyReach, rightReach) / 0.86);
   const neckLift = 1.6 * bothExtended;
 
-  // 上身绕坐姿下方倾向鼠标或长键盘的主打字区，双爪用新坐标换算落点，仍能对准鼠标和键帽。
-  // 握鼠标同时右手向远端按键伸出时进一步回正重心，避免身体过度左倾导致右臂拉直变形。
+  // The upper body leans around the area below the sitting pose toward the mouse or the main typing area of a long keyboard, and both paws convert landing points with the new coordinates, still aiming at the mouse and keycaps.
+  // When gripping the mouse while the right hand reaches for a far key, correct the center of gravity further, preventing the body from leaning too far left and straightening the right arm out of shape.
   const rightOut = rightMotion && rightReach > 0 && mouseReach > 0
     ? smoothStep((sceneToBear.transformPoint(rightMotion.aim).x - 140) / 65) : 0;
   const lean = (mouseReach + 0.35 * mouseReach * (1 - mouseReach)) * (1 - (0.38 + 0.50 * rightOut) * rightReach);
@@ -1063,7 +1063,7 @@ export function drawBearScene(
   const typingWeight = pawFree * (1 - seatBlend) * (1 - mouseReach);
   const typingShiftX = (typingOffset?.x ?? 0) * typingWeight;
   const typingShiftY = (typingOffset?.y ?? 0) * typingWeight;
-  // 侧移和点头的进度可以不同，只有两个方向都不变时才复用变换。
+  // Shift and nod progress can differ; reuse the transform only when neither direction changes.
   let toBear = sceneToBear;
   const cached = !lean && typingPose?.x === typingShiftX && typingPose.y === typingShiftY ? typingPose : undefined;
   if (cached) {
@@ -1085,7 +1085,7 @@ export function drawBearScene(
   const headFacing = rub.amount > 0 || deskIdle ? 'left' : facing;
   const typingTurn = headFacing === 'left' && !deskIdle && gazeOffset
     ? clamp(gazeOffset.x / 20, -1, 1) * (1 - (chair?.swivel ?? 0)) : undefined;
-  // 揉头抬起或转脸露出下颌时，将肩线接到头部轮廓后方。
+  // When the head rub lifts or the face turns to reveal the jaw, join the shoulder line behind the head outline.
   const shoulderOverlap = Math.max(rub.amount * clamp(-rub.y / 55, 0, 1), (typingTurn ?? 0) * (1 - rub.amount));
   const bodyInScene = chair && (!chair.camera.isIdentity || chair.weightShift || chair.hipsForward)
     ? chair.camera.multiply(bodyTransform).multiply(seatedWeight(chair))
@@ -1130,7 +1130,7 @@ export function drawBearScene(
     drawSceneChair(ctx, character, chairOverlay);
   }
   ctx.save();
-  // 常规坐姿下将键盘后方的躯干裁在键盘高度内，避免 104/108 布局向鼠标极限前倾时躯干底边从键盘下方露出。
+  // In the regular sitting pose, clip the torso behind the keyboard to the keyboard height, so the torso bottom edge doesn't show below the keyboard when the 104/108 layouts lean to the extreme toward the mouse.
   if (!characterOnly && workstationOpacity > 0 && !chair) clipAboveKeyboard(ctx, torsoOverlap);
   applyBearStyle(ctx, bodyInScene, character);
   let bodyPaths: Path2D[] | undefined;
@@ -1224,7 +1224,7 @@ export function drawBearScene(
   }
   ctx.restore();
 
-  // 桌面固定在键盘所在的位置，椅子带着角色移动，脚抬过桌沿才画到前面。
+  // The desk stays fixed at the keyboard's position while the chair carries the character; feet are drawn in front only once lifted past the desk edge.
   if (!characterOnly) {
     if (chair && chair.desk > 0) drawFishingDesk(ctx, chair.desk);
     // Complete the keyboard before the mouse, front paws and head are drawn.
@@ -1256,7 +1256,7 @@ export function drawBearScene(
     drawChairFeet(ctx, character, chair, tabletop, true);
     ctx.restore();
   }
-  // 肩膀探向前排时，头只跟进一部分，留出键帽上方的视线。
+  // When the shoulder reaches for the front row, the head follows only partially, leaving a line of sight above the keycaps.
   const head = drawHead(ctx, left, right, bothExtended, neckLift + typingShiftY * 0.55, character, headFacing, rub, sweat, bodyPaths,
     chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, typingTurn);
   ctx.restore();
@@ -1283,7 +1283,7 @@ export function drawBearScene(
     drawDrumstickOverlay(ctx, character, drumstick, head.transform, bearToScene);
   } else if (sleep) {
     drawRightFoldedForearm(ctx, character, sleep, torsoDx, torsoDy, bearToScene);
-    // 用原头轮廓在颈肩交界处精准重描右脸颊下沿，避免右脸边缘露白点或双线。
+    // Redraw the lower edge of the right cheek precisely at the neck-shoulder junction with the original head outline, avoiding white dots or double lines on the right cheek edge.
     if (sleep.pawFold > 0.01) {
       ctx.save();
       applyBearStyle(ctx, bodyInScene, character);

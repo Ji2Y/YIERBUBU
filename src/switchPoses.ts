@@ -1,5 +1,5 @@
-// 交接动画的贝塞尔轮廓，坐标按 240 × 240 原画的 4 倍记录，保留 1/4 像素精度。
-// 同色部件合成一条路径，用奇偶填充留出眼睛、耳心、领结和关节处的墨线。
+// Bezier outlines for the hand-off animation, coordinates recorded at 4× the 240 × 240 original art, keeping 1/4 pixel precision.
+// Parts of the same color are merged into one path, using even-odd fill to leave ink lines at the eyes, ear centers, bow tie and joints.
 export interface SwitchPose {
   outline: Path2D;
   white?: Path2D;
@@ -20,7 +20,7 @@ interface Badge {
   marks: Path2D;
 }
 
-// 两个角色共用六种工牌位置。蓝底延伸到白色标签下方，避免边缘透出深色轮廓。
+// The two characters share six badge positions. The blue base extends under the white label so no dark outline shows through at the edge.
 const badges: readonly Badge[] = [
   {
     card: new Path2D(
@@ -103,7 +103,7 @@ const badges: readonly Badge[] = [
   },
 ];
 
-// 两个角色在起跳、腾空和下落时共用口型。
+// The two characters share the mouth shapes during takeoff, airborne and landing.
 const risingMouth = new Path2D(
   'M494 420 C490 422 479 423 477 427 C464 441 472 460 490 460 C496 460 504 459 507 453 '
   + 'C515 441 509 421 494 420 Z',
@@ -509,8 +509,8 @@ export const yierHop: readonly SwitchPose[] = [
   },
 ];
 
-// 布布跳入
-// 坐跳时双腿向前伸，脚背弧线只从脚跟起笔，另一端与腹部相通。
+// Bubu jumps in
+// When sitting and jumping the legs stretch forward, the instep arc starts only from the heel, and the other end connects to the belly.
 export const bubuHop: readonly SwitchPose[] = [
   { // 1
     warm: true,
@@ -966,7 +966,7 @@ export const bubuHop: readonly SwitchPose[] = [
   },
 ];
 
-// 击掌转身的最后两帧共用腮红和口型。
+// The last two frames of the high-five turn share the blush and mouth shapes.
 const lastCheek = new Path2D(
   'M919 549 C909 554 900 563 897 575 C893 585 894 624 910 624 C916 619 925 609 928 602 L929 591 '
   + 'C930 586 932 584 932 578 L928 566 C927 559 929 549 919 549 Z',
@@ -2121,7 +2121,7 @@ export const handoff: readonly SwitchPose[] = [
   },
 ];
 
-// 一二走向椅子
+// Yier walks to the chair
 export const yierWalk: readonly SwitchPose[] = [
   { // 1
     outline: new Path2D(
@@ -2579,7 +2579,7 @@ export const yierWalk: readonly SwitchPose[] = [
   },
 ];
 
-// 布布走向椅子
+// Bubu walks to the chair
 export const bubuWalk: readonly SwitchPose[] = [
   { // 1
     outline: new Path2D(
@@ -3142,8 +3142,8 @@ export const bubuWalk: readonly SwitchPose[] = [
   },
 ];
 
-// 一二离场。第二轮步伐的第 4、5 帧带有眨眼变化。
-// 两个角色共用六步跑姿的挎包和肩带，眨眼帧沿用第 4、5 步。
+// Yier leaves. Frames 4 and 5 of the second stride round have a blink variation.
+// The two characters share the satchel and strap of the six-step run; blink frames reuse steps 4 and 5.
 const satchels = [
   new Path2D(
     'M223 585 C217 590 263 640 308 666 C365 699 439 716 492 725 C519 730 535 758 595 772 '
@@ -3803,8 +3803,8 @@ export const yierLeave: readonly SwitchPose[] = [
   },
 ];
 
-// 布布离场。第二轮步伐的第 4、5 帧带有眨眼变化。
-// 每一步沿用一二对应的腿部外轮廓，棕色毛延伸至脚尖。
+// Bubu leaves. Frames 4 and 5 of the second stride round have a blink variation.
+// Each step reuses the corresponding leg outline from Yier, with the brown fur extending to the toes.
 export const bubuLeave: readonly SwitchPose[] = [
   { // 1
     shadeY: 356,

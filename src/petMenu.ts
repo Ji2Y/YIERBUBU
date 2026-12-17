@@ -283,12 +283,12 @@ function scheduleCategorySwitch(category: CategoryId) {
 function applyCharacter(character: Character) {
   document.documentElement.dataset.character = character;
   document.documentElement.dataset.theme = character === '布布' ? 'cool' : 'warm';
-  switchCharacter.textContent = character === '布布' ? '让一二交班' : '让布布交班';
+  switchCharacter.textContent = character === '布布' ? 'Hand Over to Yier' : 'Hand Over to Bubu';
   if (character === '布布') {
-    exclusiveInteract.textContent = '抠鼻屎';
+    exclusiveInteract.textContent = 'Pick Nose';
     exclusiveInteract.dataset.interact = 'nosePick';
   } else {
-    exclusiveInteract.textContent = '补妆';
+    exclusiveInteract.textContent = 'Touch Up Makeup';
     exclusiveInteract.dataset.interact = 'makeup';
   }
 }
@@ -308,7 +308,7 @@ function applyMenuState(state: PetMenuState) {
 
   delete document.documentElement.dataset.character;
   document.documentElement.dataset.theme = state.theme === 'cool' ? 'cool' : 'warm';
-  switchCharacter.textContent = state.switchLabel || '切换搭档';
+  switchCharacter.textContent = state.switchLabel || 'Swap Partner';
 
   const actions = state.menuActions ?? [];
   usingCustomInteract = true;
@@ -370,7 +370,7 @@ async function runRefreshPass(): Promise<boolean> {
   const { paused, expandLeft: left, layoutSeq = 0 } = state;
   applyMenuState(state);
   if (left !== undefined) applyExpand(left);
-  pause.textContent = paused ? '恢复键鼠响应' : '暂停键鼠响应';
+  pause.textContent = paused ? 'Resume Input Response' : 'Pause Input Response';
   pause.dataset.action = paused ? 'resume' : 'pause';
   const metrics = measureMenuLayout();
   return syncWindowSize(metrics, layoutSeq);

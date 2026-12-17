@@ -1,189 +1,189 @@
-# YIERBUBU 内存优化与 100% 去 WebP 改造计划
+# YIERBUBU Memory Optimization and 100% WebP Removal Plan
 
-> 本文件用于跨会话持久化记录内存飙升根因、全量去 WebP（改纯 Canvas 2D 程序绘制）进度清单与后端/离屏优化项，方便任意新会话快速接手推进。
+> This file persistently records, across sessions, the root causes of the memory spike, the checklist for removing all WebP (rewriting as pure Canvas 2D procedural drawing), and the backend/offscreen optimizations, so any new session can pick up the work quickly.
 
-## 一、内存从 ~2 MB 飙升至 100+ MB 的核心原因
+## 1. Why Memory Jumped from ~2 MB to 100+ MB
 
-1. **精灵图集顶层全量加载且永不释放（最大元凶，初始解码合计 ~197.49 MB RGBA）**
-   - 项目早期几乎全为 Canvas 2D 纯矢量绘制；后续新增动作陆续引入了 11 张 WebP 图集。
-   - 压缩文件虽然仅 ~4.5 MB，但浏览器在 `drawImage` 解码后按 `宽 × 高 × 4 字节` 展开为未压缩 RGBA 位图并上传 GPU 纹理。
-   - 所有模块均在顶层以 `const img = new Image(); img.src = ...` 永久持有，运行过程中每触发一个动作就多驻留几十 MB，永不回收。
-2. **隐藏常驻的 `pet-menu` WebView2 窗口（约多占 20–40 MB）**
-   - `src-tauri/src/desktop.rs` 在启动时即预创建隐藏的 `pet-menu` `WebviewWindow`，关闭/失焦时仅 `hide()` 而不销毁。
-   - 在 Windows 上，一个额外的隐藏 WebView2 窗口也会常驻完整的渲染文档、JS 堆与合成层。
-3. **多处常驻离屏 `<canvas>` 从不回收（约 6–14 MB）**
-   - `src/exit.ts`（`640×560` 模块级离屏 canvas）、`src/stretch.ts`（`600×500` `willReadFrequently` CPU 离屏 canvas + 每过渡帧 `getImageData`/`createImageData` 内存抖动）、`src/cheekPinch.ts`（4 个模块级离屏 canvas：`tileLayer`/`layerA`/`layerB`/`blendLayer`）、`src/makeup.ts`（`blendLayer`）。
-4. **部分图集超采样过剩**
-   - 桌宠主窗口默认逻辑尺寸仅 `336×280`（最大 150% 缩放 `504×420`，DPR 上限 2），但 `exit-frames`（`3840×3920`）、`makeup-frames`（`3940×3700`）、`pinch-frames`（3× `4320×1440`）、`whistle-notes`（`1904×1980`）均远超实际绘制分辨率。
+1. **Sprite atlases loaded in full at the top level and never released (the biggest culprit, ~197.49 MB RGBA decoded in total)**
+   - Early in the project almost everything was pure-vector Canvas 2D drawing; later actions gradually introduced 11 WebP atlases.
+   - The compressed files total only ~4.5 MB, but after `drawImage` decoding the browser expands them into uncompressed RGBA bitmaps of `width × height × 4 bytes` and uploads them as GPU textures.
+   - Every module held them permanently at the top level via `const img = new Image(); img.src = ...`, so each action triggered at runtime left tens of MB resident, never reclaimed.
+2. **A hidden, permanently resident `pet-menu` WebView2 window (about 20–40 MB extra)**
+   - `src-tauri/src/desktop.rs` pre-created a hidden `pet-menu` `WebviewWindow` at startup, and on close/blur only called `hide()` without destroying it.
+   - On Windows, even one extra hidden WebView2 window keeps a full render document, JS heap and compositor layers resident.
+3. **Several resident offscreen `<canvas>` elements never reclaimed (about 6–14 MB)**
+   - `src/exit.ts` (a `640×560` module-level offscreen canvas), `src/stretch.ts` (a `600×500` `willReadFrequently` CPU offscreen canvas + `getImageData`/`createImageData` memory churn on every transition frame), `src/cheekPinch.ts` (4 module-level offscreen canvases: `tileLayer`/`layerA`/`layerB`/`blendLayer`), `src/makeup.ts` (`blendLayer`).
+4. **Some atlases were heavily oversampled**
+   - The pet main window's default logical size is only `336×280` (max 150% scale `504×420`, DPR capped at 2), yet `exit-frames` (`3840×3920`), `makeup-frames` (`3940×3700`), `pinch-frames` (3× `4320×1440`) and `whistle-notes` (`1904×1980`) were all far beyond the actual drawing resolution.
 
 ---
 
-## 二、核心目标与路线：坚持 100% 去 WebP
+## 2. Core Goal and Route: Remove 100% of WebP
 
-全部 8 组动画和组件已改为 **纯 Canvas 2D 程序绘制**。运行时代码和本次干净构建产物中的 WebP 图集数量均为 0。文档演示与新旧对比预览仍可输出为 WebP 动图。
+All 8 groups of animations and components have been converted to **pure Canvas 2D procedural drawing**. The number of WebP atlases is 0 in both the runtime code and this clean build output. Documentation demos and old/new comparison previews can still be exported as animated WebP.
 
-### 阶段 A：全量去 WebP 进度清单（共 8 组，初始合计 197.49 MB RGBA）
+### Phase A: Full WebP-removal checklist (8 groups, 197.49 MB RGBA initially)
 
-| 序号 | 状态 | 动画 / 组件 | 对应源码 | 原图集与尺寸 | 释放 RGBA 内存 | 备注 |
+| No. | Status | Animation / Component | Source | Original atlas and size | RGBA memory freed | Notes |
 | :---: | :---: | --- | --- | --- | ---: | --- |
-| 1 | ✅ 已完成 | **吹口哨** | `src/whistle.ts`<br>`src/main.ts` | `whistle-expression.webp` (`308×384`)<br>`whistle-notes.webp` (`1904×1980`) | **14.83 MB** | 纯矢量眼/眨眼、`ε` 嘟嘴、5 轨道金色音符+尾迹；已删除 2 张 WebP |
-| 2 | ✅ 已完成 | **转椅 + 坐姿身体零件** | `src/swivelChair.ts`<br>`src/chairLimbs.ts`<br>`src/main.ts` | `swivel-chair-667.webp` (`460×410`)<br>`swivel-chair-667-pink.webp` (`460×410`)<br>`seated-667.webp` (`1720×480`) | **4.59 MB** | 已删除 3 张 WebP；日常打字/待机常驻图集内存归零 |
-| 3 | ✅ 已完成 | **捏脸交互** | `src/cheekPinch.ts`<br>`src/main.ts` | `pinch-frames.webp` (`4320×1440`) | **23.73 MB**<br>(+~10 MB 离屏) | 已删除 1 张 WebP 及 4 个离屏 canvas；改用基于 `bearScene` 基准轮廓的 De Casteljau 连续贝塞尔软弹形变 + 胖熊手爪，实现 360° 随鼠揉脸、躯干稳坐转椅、全角色黑边 100% 闭合无缺口 |
-| 4 | ✅ 已完成 | **伸懒腰** | `src/stretch.ts`<br>`src/stretchMotion.ts`<br>`src/main.ts` | `stretch-frames.webp` (`1440×2400`) | **13.18 MB**<br>(+1.2 MB 离屏) | 已删除 1 张 WebP、`transitionLayer` 离屏 canvas 与 `getImageData` 逐像素拉伸；全 29 帧改为 5 组独立头/躯干/手臂 `Path2D` + 倒梯形双层眯眼 + 6 帧吐气云 + 5 轨道蓝色泡泡，入退场改用 100% 不透明仿射衔接 |
-| 5 | ✅ 已完成 | **摸鱼** | `src/fishing.ts`<br>`src/main.ts` | `fishing-frames.webp` (`1200×1920`) | **8.79 MB** | 已删除 1 张 WebP；全 10 帧像素级对齐右手抚摸/关节小尖、双脚/小鱼/眨眼，以及带暗底白边双帧抖动的童趣手写「摸鱼中…」 |
-| 6 | ✅ 已完成 | **角色交接切换** | `src/characterSwitch.ts`<br>`src/switchPoses.ts`<br>`src/main.ts` | `character-switch.webp` (`1920×2640`) | **19.34 MB** | 双向跳入、跳下椅子、击掌、走离和接班上椅均使用 Canvas 2D 路径。移除图集、预解码和图片就绪检查，沿用 4720 ms 时序。 |
-| 7 | ✅ 已完成 | **一二补妆** | `src/makeup.ts`<br>`src/makeupMotion.ts` | `makeup-frames.webp` (`3940×3700`) | **55.61 MB**<br>(+0.6 MB 离屏) | 已删除 1 张 WebP 与 `blendLayer` 离屏 canvas；全 97 帧改为纯矢量（掏镜/蘸粉/举扑半闭眼/左右颊拍打 `> w <`/薄荷绿丝带与开放手腕/白边散粉烟雾/收起），早退直接参数插值 |
-| 8 | ✅ 已完成 | **蹬桌下班退场** | `src/exit.ts`<br>`src/exitPoses.ts`<br>`src/main.ts` | `exit-frames.webp` (`3840×3920`) | **57.42 MB** | 双角色各 19 个可见姿态（#3–#21）改为 Canvas 2D 贝塞尔路径和椅背渐变。已删除图集、解码逻辑与 `spriteFrame` 临时离屏缓冲（约 1.37 MiB）。 |
+| 1 | ✅ Done | **Whistling** | `src/whistle.ts`<br>`src/main.ts` | `whistle-expression.webp` (`308×384`)<br>`whistle-notes.webp` (`1904×1980`) | **14.83 MB** | Pure-vector eyes/blink, `ε` pout, golden notes on 5 orbits + trails; 2 WebP files deleted |
+| 2 | ✅ Done | **Swivel chair + seated body parts** | `src/swivelChair.ts`<br>`src/chairLimbs.ts`<br>`src/main.ts` | `swivel-chair-667.webp` (`460×410`)<br>`swivel-chair-667-pink.webp` (`460×410`)<br>`seated-667.webp` (`1720×480`) | **4.59 MB** | 3 WebP files deleted; resident atlas memory for everyday typing/idle dropped to zero |
+| 3 | ✅ Done | **Cheek pinch interaction** | `src/cheekPinch.ts`<br>`src/main.ts` | `pinch-frames.webp` (`4320×1440`) | **23.73 MB**<br>(+~10 MB offscreen) | 1 WebP file and 4 offscreen canvases deleted; now uses De Casteljau continuous Bézier soft-body deformation based on the `bearScene` baseline outline, plus chubby bear paws, giving 360° face-rubbing that follows the mouse, a torso that stays seated in the swivel chair, and 100% closed black outlines with no gaps on every character |
+| 4 | ✅ Done | **Stretch** | `src/stretch.ts`<br>`src/stretchMotion.ts`<br>`src/main.ts` | `stretch-frames.webp` (`1440×2400`) | **13.18 MB**<br>(+1.2 MB offscreen) | 1 WebP file, the `transitionLayer` offscreen canvas and per-pixel `getImageData` stretching deleted; all 29 frames rebuilt as 5 independent head/torso/arm `Path2D` sets + a two-layer inverted-trapezoid squint + 6 frames of exhale cloud + 5 orbits of blue bubbles; entry and exit now use 100% opaque affine hand-offs |
+| 5 | ✅ Done | **Slacking off** | `src/fishing.ts`<br>`src/main.ts` | `fishing-frames.webp` (`1200×1920`) | **8.79 MB** | 1 WebP file deleted; all 10 frames pixel-aligned for the right hand stroking/joint nub, both feet, the little fish and blinking, plus the playful handwritten "Slacking…" with a dark backing, white outline and two-frame jitter |
+| 6 | ✅ Done | **Character hand-off switch** | `src/characterSwitch.ts`<br>`src/switchPoses.ts`<br>`src/main.ts` | `character-switch.webp` (`1920×2640`) | **19.34 MB** | Jumping in both directions, hopping off the chair, high-five, walking away and taking over the seat all use Canvas 2D paths. Atlas, pre-decoding and image-ready checks removed; the 4720 ms timing is kept. |
+| 7 | ✅ Done | **Yier's makeup touch-up** | `src/makeup.ts`<br>`src/makeupMotion.ts` | `makeup-frames.webp` (`3940×3700`) | **55.61 MB**<br>(+0.6 MB offscreen) | 1 WebP file and the `blendLayer` offscreen canvas deleted; all 97 frames rebuilt as pure vector (pulling out the mirror / dipping powder / raising the puff with half-closed eyes / patting left and right cheeks `> w <` / mint-green ribbon and open wrist / white-outlined powder smoke / putting away), with early exit done by direct parameter interpolation |
+| 8 | ✅ Done | **Kick-the-desk clock-out exit** | `src/exit.ts`<br>`src/exitPoses.ts`<br>`src/main.ts` | `exit-frames.webp` (`3840×3920`) | **57.42 MB** | 19 visible poses per character for both characters (#3–#21) converted to Canvas 2D Bézier paths and chair-back gradients. Atlas, decoding logic and the temporary `spriteFrame` offscreen buffer (about 1.37 MiB) removed. |
 
-> **当前进度**　阶段 A 已完成 **8/8 组**，删除 **11/11 张**运行时 WebP。按原图宽 × 高 × 4 字节计算，累计移除 **197.49 MiB** 的 RGBA 解码数据。表中 MB 按 1024² 字节计，合计先累加原始字节数再取两位小数。实际进程内存降幅待实测。阶段 B 已完成 **3/3**。
-
----
-
-### 阶段 B：后端 WebView2 与运行时内存优化（✅ 2026-12-09 已完成）
-
-- [x] **消除常驻隐藏的 `pet-menu` WebView2 窗口（方案 B，日常闲置直降 20–40 MB）**
-  - 保留 `pet-menu.html` / `src/petMenu.ts` / `src/petMenu.css` 的自定义悬浮圆角三级菜单样式，但在 `src-tauri/src/desktop.rs` 启动阶段不再预创建 `pet-menu` 窗口；改为右键时在 `spawn_blocking` 中按需创建并定位（首次加载等待 `pet_menu_state` 就绪后显示避免错角闪烁），点击菜单项、失焦、隐藏桌宠或退出时立即隐藏并调用 `window.destroy()` 彻底回收 WebView2 实例与内存（Linux 继续使用原生 GTK 菜单）。
-- [x] **全面核查并释放所有残留离屏 `<canvas>`**
-  - 退场的 `spriteFrame` 在阶段 A 第 8 项中已移除。`src/keyProjection.ts` 在投影淘汰、动画结束与清空时将画布宽高置零。`src/main.ts` 的 `frameBuffer` 用于 Linux X11。键盘和桌沿绘制缓存通过 `releaseInteractionLayers` 在隐藏时释放，短暂遮挡时键盘底图最多保留 3 秒。
-- [x] **Windows 托盘隐藏态内存修剪**
-  - 后端 `set_visible` 隐藏时向前端发送 `pet-visible: false` 并触发 `window.hide()`，随后在 Windows 下通过 `webview2-com` 调用 `ICoreWebView2Controller::SetIsVisible(false)` + `ICoreWebView2_3::TrySuspend`（显示或从隐藏态退出时自动 `Resume` + `SetIsVisible(true)`）；前端 `src/main.ts` 同步停止 `requestAnimationFrame` 与全部空闲/输入/原生帧定时器并释放临时离屏缓冲。
+> **Current progress**: Phase A is **8/8 groups** done, with **11/11** runtime WebP files deleted. Computed as original width × height × 4 bytes, a cumulative **197.49 MiB** of decoded RGBA data has been removed. MB in the table is counted as 1024² bytes; the total sums raw bytes first and then rounds to two decimals. The actual process-memory reduction remains to be measured. Phase B is **3/3** done.
 
 ---
 
-## 三、已完成纯矢量模块（无需改动）
+### Phase B: Backend WebView2 and runtime memory optimization (✅ completed 2026-12-09)
 
-- 日常打字 / 鼠标 / 揉头 / 冒汗：`src/bearScene.ts`、`src/keyboard.ts`、`src/mouse.ts`
-- 入场「从键盘后粗现」：`src/entrance.ts`
-- 玩手机 / 喝热茶 / 喝珍珠奶茶 / 打瞌睡：`src/idleActions.ts`
-- 吃泡面：`src/noodle.ts`（纯 Canvas 2D 矢量、零 WebP、零离屏 canvas）
-- 吃鸡腿：`src/drumstick.ts`（纯 Canvas 2D 矢量、零 WebP、零离屏 canvas）
-- 揉脸：`src/cheekRub.ts`、`src/cheekRubMotion.ts`（纯 Canvas 2D 矢量、零 WebP、零离屏 canvas）
-- 布布抠鼻屎：`src/nosePick.ts`
-- 吹口哨：`src/whistle.ts`（2026-12-06 完成改造，提交 `748340d`）
-- 转椅 + 坐姿身体零件：`src/swivelChair.ts`、`src/chairLimbs.ts`（2026-12-06 完成改造，提交 `748340d`）
-- 摸鱼：`src/fishing.ts`（2026-12-07 完成改造与全流程像素级验收，提交 `748340d`）
-- 捏脸交互：`src/cheekPinch.ts`（2026-12-07 完成纯程序化连续贝塞尔形变改造、消除全部 4 个离屏 canvas 及黑边缺口，并通过 8 方向/3× 放大/360° 随鼠动态验收，提交 `03672ad`；同步修复揉头领结裁切，提交 `a41f484`）
-- 一二补妆：`src/makeup.ts`（2026-12-07 完成全 97 帧纯矢量重构、删除 55.61 MB RGBA `makeup-frames.webp` 与 `blendLayer` 离屏 canvas，完成全 97 帧 50%/50% 叠图、`#33–#61` 2×/3× 放大逐帧校准、2×2 全生命周期动态对比及代码清理 SHA-256 零回归校验）
-- 伸懒腰：`src/stretch.ts`（2026-12-08 完成全 29 帧纯矢量重构、删除 13.18 MB RGBA `stretch-frames.webp`、`transitionLayer` 离屏 canvas 与 `getImageData` 像素拉伸；按边缘黑线逐姿态拟合 5 组头/躯干/手臂 `Path2D`、倒梯形眯眼、6 帧吐气云与 5 轨道泡泡，全 29 帧一二 `silIoU` 最高 `0.9868` / `inkIoU` `0.8328`，布布 `silIoU` 最高 `0.9888` / `inkIoU` `0.8035`，并通过清理前后 6 张整表 SHA-256 零回归校验）
+- [x] **Eliminate the permanently resident hidden `pet-menu` WebView2 window (option B, directly saves 20–40 MB when idle)**
+  - Keep the custom floating rounded three-level menu styling of `pet-menu.html` / `src/petMenu.ts` / `src/petMenu.css`, but stop pre-creating the `pet-menu` window at startup in `src-tauri/src/desktop.rs`; instead create and position it on demand inside `spawn_blocking` on right-click (on first load, wait until `pet_menu_state` is ready before showing, to avoid a flash in the wrong corner). On menu-item click, blur, hiding the pet or quitting, hide it immediately and call `window.destroy()` to fully reclaim the WebView2 instance and its memory (Linux keeps using the native GTK menu).
+- [x] **Audit and release every remaining offscreen `<canvas>`**
+  - The exit's `spriteFrame` was already removed in Phase A item 8. `src/keyProjection.ts` zeroes the canvas width and height when a projection is evicted, when an animation ends and when cleared. The `frameBuffer` in `src/main.ts` is used for Linux X11. The keyboard and desk-edge drawing caches are released through `releaseInteractionLayers` when hidden, and the keyboard base layer is kept for at most 3 seconds during brief occlusion.
+- [x] **Trim memory while hidden to the tray on Windows**
+  - When the backend `set_visible` hides the window, it sends `pet-visible: false` to the frontend and triggers `window.hide()`; on Windows it then calls `ICoreWebView2Controller::SetIsVisible(false)` + `ICoreWebView2_3::TrySuspend` through `webview2-com` (automatically `Resume` + `SetIsVisible(true)` on show or when leaving the hidden state). The frontend `src/main.ts` stops `requestAnimationFrame` and all idle/input/native-frame timers in sync and releases temporary offscreen buffers.
 
 ---
 
-### 提交前清理与回归（2026-12-14，#6、#8）
+## 3. Completed Pure-Vector Modules (No Changes Needed)
 
-- 退场按帧归并角色、椅壳与四肢数据，保留 4 帧因遮挡而不同的椅壳。两组动作共合并 6 条重复路径，复用跳跃参数和停稳后的转椅状态。
-- 以本次清理前的 Canvas 版本为基线，逐项核对 73 个交接姿态和两位角色各 19 个退场姿态。在 Edge 中按 337、600、672、1008 px 四种宽度对比双向交接和双角色退场，共 3144 帧，RGBA 像素和停帧截止时间均一致。
+- Everyday typing / mouse / head rubbing / sweating: `src/bearScene.ts`, `src/keyboard.ts`, `src/mouse.ts`
+- Entrance "peeking out from behind the keyboard": `src/entrance.ts`
+- Playing on the phone / drinking hot tea / drinking bubble milk tea / dozing off: `src/idleActions.ts`
+- Eating instant noodles: `src/noodle.ts` (pure Canvas 2D vector, zero WebP, zero offscreen canvases)
+- Eating a drumstick: `src/drumstick.ts` (pure Canvas 2D vector, zero WebP, zero offscreen canvases)
+- Face rubbing: `src/cheekRub.ts`, `src/cheekRubMotion.ts` (pure Canvas 2D vector, zero WebP, zero offscreen canvases)
+- Bubu picking his nose: `src/nosePick.ts`
+- Whistling: `src/whistle.ts` (conversion finished 2026-12-06, commit `748340d`)
+- Swivel chair + seated body parts: `src/swivelChair.ts`, `src/chairLimbs.ts` (conversion finished 2026-12-06, commit `748340d`)
+- Slacking off: `src/fishing.ts` (conversion and full-flow pixel-level acceptance finished 2026-12-07, commit `748340d`)
+- Cheek pinch interaction: `src/cheekPinch.ts` (finished the pure procedural continuous Bézier deformation, removed all 4 offscreen canvases and the black-outline gaps on 2026-12-07, and passed 8-direction / 3× zoom / 360° mouse-following dynamic acceptance, commit `03672ad`; also fixed the bow-tie clipping during head rubbing, commit `a41f484`)
+- Yier's makeup touch-up: `src/makeup.ts` (finished the full 97-frame pure-vector rebuild on 2026-12-07, deleted the 55.61 MB RGBA `makeup-frames.webp` and the `blendLayer` offscreen canvas, completed 50%/50% overlays for all 97 frames, frame-by-frame 2×/3× zoom calibration of `#33–#61`, 2×2 full-lifecycle motion comparison, and a SHA-256 zero-regression check after code cleanup)
+- Stretch: `src/stretch.ts` (finished the full 29-frame pure-vector rebuild on 2026-12-08, deleted the 13.18 MB RGBA `stretch-frames.webp`, the `transitionLayer` offscreen canvas and the `getImageData` pixel stretching; fitted 5 sets of head/torso/arm `Path2D` per pose along the edge ink lines, an inverted-trapezoid squint, a 6-frame exhale cloud and 5 orbits of bubbles; across all 29 frames Yier reaches a best `silIoU` of `0.9868` / `inkIoU` of `0.8328`, Bubu a best `silIoU` of `0.9888` / `inkIoU` of `0.8035`; passed a SHA-256 zero-regression check on 6 full sheets before and after cleanup)
 
-### 身体轮廓复核（2026-12-14，#6、#8）
+---
 
-本轮以初次矢量化后的 Canvas 版本为对比基线，按 [一二布布三视图](reference/yier-bubu.png) 修正腿脚与描边。下文的图集 IoU 记录保留为初次矢量化时的测量结果。
+### Pre-commit cleanup and regression (2026-12-14, #6, #8)
 
-- #6 布布坐跳保持双腿前伸，8 帧外轮廓路径与修改前完全一致，脚背采用开口弧线。跑离的 6 步和 2 个眨眼姿态均逐段比对一二的腿部外轮廓，布布的棕色毛一直延伸到脚尖。沿用原有角色缩放与时序。
-- #8 逐帧对照两位角色各 19 个可见姿态。#3–#19 共用四肢折线，线宽随转椅远离由 8.5 缩至 5 个原画单位。一二另绘领结与深色脚垫，#20–#21 保留原来的画面右缘剪影。
-- Edge 导出前后对照、50/50 叠图、腿脚 6 倍局部图和完整双向预览。交接 118 帧 / 4720 ms，退场 81 帧 / 2700 ms。转椅移动及停帧专项检查通过，2628 帧无像素差异。此检查比较同版渲染的停帧行为，不衡量前后造型差异。
+- The exit now consolidates character, chair-shell and limb data per frame, keeping the 4 chair shells that differ because of occlusion. The two actions together merge 6 duplicated paths and reuse the jump parameters and the settled swivel-chair state.
+- Using the pre-cleanup Canvas version as the baseline, all 73 hand-off poses and the 19 exit poses of each of the two characters were checked one by one. In Edge, the two-way hand-off and the two-character exit were compared at four widths of 337, 600, 672 and 1008 px, 3144 frames in total, and the RGBA pixels and the stop-frame cutoff times were all identical.
 
-### 角色交接切换验收（2026-12-14）
+### Body outline review (2026-12-14, #6, #8)
 
-- 对照原图集的 83 个有效帧位（#00–#82，单格 `240×240`），共使用 73 个矢量姿态。跳下椅子复用走路姿态，离场第二轮复用相同步伐并单独绘制眨眼。击掌沿用镜像切换。淡入淡出用奇偶填充挖掉色块下的底色。
-- 无头 Edge 逐帧比较，剪影取 alpha ≥ 128，墨线取剪影中红、蓝通道均 < 100 的像素。剪影 IoU 平均 **0.99540**、最低 **0.99343**，墨线 IoU 平均 **0.91694**、最低 **0.89352**。2× 全帧表与 4× 局部表均含原版、新版和 50/50 叠图，另做 6× 放大检查，校准落地尘团、击掌星光、工牌白色标签和走路轮廓。
-- 两个方向各从 0 到 4720 ms 每 10 ms 比较一次，共 946 个时间点。坐姿起止段逐像素一致，击掌停帧截止时间与原版一致。深灰底 2×2 动图按 25 fps 输出 118 帧。清理前后 32 张对比图、逐帧 RGBA 和时序测量文件的 SHA-256 均一致。
-- TypeScript、Vite 干净构建及 `scripts/check-cadence.mjs` 通过。用 Edge 单独运行 `scripts/render-pixels.js` 的转椅移动与交接、退场停帧检查，覆盖双角色、多个尺寸、键盘布局与朝向，2628 帧逐像素一致。完整脚本面向 macOS WKWebView，在 Edge 中运行时，当前代码和基线 `2fbe46e` 均在 337 px 宽的 Escape 键检查中于 (94, 201) 出现同一处色差。
+This round used the Canvas version after the first vectorization as the comparison baseline and corrected legs, feet and outlines against the [Yier & Bubu three-view reference](reference/yier-bubu.png). The atlas IoU records below are kept as the measurements from the first vectorization.
 
-### 蹬桌下班退场验收（2026-12-14）
+- #6 Bubu's sitting jump keeps both legs stretched forward; the outer-outline paths of the 8 frames are exactly the same as before the change, and the instep uses an open arc. The 6 running-away steps and 2 blink poses were each compared segment by segment against Yier's leg outline, and Bubu's brown fur extends all the way to the toes. The existing character scale and timing are kept.
+- #8 Compared frame by frame against the 19 visible poses of each of the two characters. #3–#19 share limb polylines, with the line width shrinking from 8.5 to 5 original-art units as the swivel chair moves away. Yier gets a separately drawn bow tie and dark foot pads, and #20–#21 keep the original silhouette on the right edge of the frame.
+- Edge export before/after comparison, 50/50 overlays, 6× close-ups of legs and feet, and a full two-way preview. Hand-off 118 frames / 4720 ms, exit 81 frames / 2700 ms. The dedicated swivel-chair movement and stop-frame checks passed, with no pixel differences across 2628 frames. This check compares stop-frame behavior of the same rendered version; it does not measure the difference in look before and after.
 
-- 在无头 Edge 中按原图集单格尺寸 `640×560` 对比一二和布布各 19 帧角色与转椅。剪影取 alpha ≥ 128，墨线取剪影内红色通道 < 100 的像素。逐帧 IoU 范围如下。
+### Character hand-off switch acceptance (2026-12-14)
 
-| 角色 | 剪影 silIoU | 墨线 inkIoU |
+- Compared against the 83 valid frame slots of the original atlas (#00–#82, each cell `240×240`), a total of 73 vector poses are used. Hopping off the chair reuses the walking pose. The second leg of leaving reuses the same steps and draws the blink separately. The high-five reuses the mirrored switch. Fade in/out uses even-odd fill to cut out the base color under the color block.
+- Frame-by-frame comparison in headless Edge, with the silhouette taken as alpha ≥ 128 and the ink line as pixels inside the silhouette whose red and blue channels are both < 100. Silhouette IoU averages **0.99540** with a minimum of **0.99343**; ink-line IoU averages **0.91694** with a minimum of **0.89352**. The 2× full-frame sheets and 4× close-up sheets both contain original, new and 50/50 overlay, plus an extra 6× zoom check calibrating the landing dust puff, the high-five sparkle, the white label on the badge and the walking outline.
+- Each direction was compared every 10 ms from 0 to 4720 ms, 946 time points in total. The start and end of the sitting segments are pixel-identical, and the high-five stop-frame cutoff time matches the original. The dark-gray-background 2×2 animation is exported at 25 fps with 118 frames. The SHA-256 of the 32 comparison images, the per-frame RGBA and the timing measurement files are identical before and after cleanup.
+- TypeScript, a clean Vite build and `scripts/check-cadence.mjs` pass. Running `scripts/render-pixels.js` separately in Edge for the swivel-chair movement and hand-off and the exit stop-frame checks, covering both characters, multiple sizes, keyboard layouts and orientations, gave 2628 frames identical pixel by pixel. The full script targets macOS WKWebView; when run in Edge, both the current code and the baseline `2fbe46e` show the same color difference at (94, 201) in the 337 px-wide Escape key check.
+
+### Kick-the-desk clock-out exit acceptance (2026-12-14)
+
+- In headless Edge, the 19 frames of character and swivel chair for each of Yier and Bubu were compared at the original atlas cell size of `640×560`. The silhouette is alpha ≥ 128 and the ink line is the pixels inside the silhouette with red channel < 100. The per-frame IoU ranges are below.
+
+| Character | Silhouette silIoU | Ink line inkIoU |
 | --- | ---: | ---: |
-| 一二 | 0.99294–0.99705 | 0.91655–0.96626 |
-| 布布 | 0.99385–0.99656 | 0.90213–0.94330 |
+| Yier | 0.99294–0.99705 | 0.91655–0.96626 |
+| Bubu | 0.99385–0.99656 | 0.90213–0.94330 |
 
-- 按 `drawExit` 实际时序输出两位角色的原版、新版和 50/50 叠图。逐帧做 4× 邻近插值局部检查，校准 #13 椅座支架、#16 下巴线、#19 手脚折线与椅脚、#20–#21 右缘轮廓。起势抽样、#22–#23 与结束画面逐像素一致。
-- 深灰底 2×2 动图覆盖完整 2700 ms，30 fps 共 81 帧。代码清理前后重绘的 12 张全帧表、10 张细节表和 1 张关键帧表均通过 SHA-256 一致性校验。
-
----
-
-## 四、开发与验收约定
-
-1. **构建注意**：若本机正在运行 `dist/YIERBUBU/yierbubu.exe`，不要强杀用户进程；`npm run build` 清空 `dist/` 会报 `EPERM`，统一使用 `npx tsc --noEmit; npx vite build --emptyOutDir false` 验证构建。
-2. **验收标准**：每完成一组去 WebP 改造，需提供：
-   - 新旧静态关键帧同框对比图 + **50%/50% 叠图校验**（关键细节补 2×–6× 邻近插值放大图）；
-   - **完整动作生命周期动态预览**（含进入 → 循环 → 退出，2×2 新旧同屏 `.webp`），以及暗底色检视白边可读性；
-   - 验收通过后须做代码审查，清理迭代中间态冗余参数/注释并确认像素级无回归再提交。
-3. **本文件同步维护**：每完成一项改造后，及时更新上方进度表状态、累计释放内存数值与对应 commit。
+- Original, new and 50/50 overlay for both characters were output on the actual `drawExit` timing. Each frame got a 4× nearest-neighbor close-up check, calibrating the #13 seat bracket, the #16 chin line, the #19 hand and foot polylines and chair feet, and the #20–#21 right-edge outline. Sampled start frames, #22–#23 and the ending frame are pixel-identical.
+- The dark-gray-background 2×2 animation covers the full 2700 ms, 81 frames at 30 fps. The 12 full-frame sheets, 10 detail sheets and 1 key-frame sheet re-rendered before and after code cleanup all passed the SHA-256 consistency check.
 
 ---
 
-## 五、纯矢量像素级还原经验与踩坑指南（实战沉淀）
+## 4. Development and Acceptance Conventions
 
-### 1. 轮廓测量与迭代工作流（拒绝肉眼盲猜）
-- **先测后画（像素描边中心法）**：用 `ffmpeg -i orig.webp -f rawvideo -pix_fmt rgba -` 配合 Node 脚本提取原图原始 RGBA，按行列扫描内部填充色与紧邻深棕描边像素，取 `strokeCenter = (inkStart + inkEnd) / 2`（常见线宽 `4.1–4.4px`，半线宽约 `2.1–2.2px`）直接反推贝塞尔锚点与控制点，通常一轮即可达到 <1px 误差。
-- **善用双角色互补测轮廓**：
-  - 测**外轮廓**（如脚丫、耳朵、头型）优先扫**布布**帧——布布没有大块深棕脚垫/黑耳干扰，毛色与描边边界一目了然；
-  - 测**一二深棕色块**（脚垫、黑耳）再对同帧一二与布布毛色内部做交集对比，精准得出圆弧分界线。
-- **先查帧间差异，再决定复用策略**：做多帧动作前先跑脚本算帧间像素 diff 矩阵、眼部像素高度与部件包围盒。例如摸鱼 20 帧实测头/身/鱼/脚基本静止，仅右手 10 帧循环、`f=11..13` 眨眼、文字奇偶 2 帧抖动。
-- **区分「固定时序动画」与「随鼠连续交互」的矢量建模路线**：固定循环动作（吹口哨、摸鱼）适合提取关键帧路径插值；而鼠标 360° 拖拽交互（如捏脸）若强行复刻少量离散 WebP 帧，容易出现描边缺口、形态跳变和躯干偏离，应直接基于 `bearScene.ts` 闭合基准轮廓构造连续程序化变形场，兼顾零缺口、稳坐姿与丝滑随鼠响应。
-- **先测几何不变量与局部 4× 放大图，拒绝直觉夸张**：改造前先用脚本量化跨帧不变量与比例，避免凭感觉放大失真。例如捏脸实测发现：右眼–嘴巴与右眼–右腮红间距全帧恒定（应绕右眼刚性锚定）；头部左转双耳实际缩放很克制（一二 `-5%/+13%`、布布 `-7%/+10%`）；且对布布右耳 4× 放大后才看清其真实画法是「前景马蹄外框 + 平底 D 形内耳」而非圆形内耳。
-- **先锁定核心交接单帧，再铺开全循环**：先把最具代表性的交接帧（如摸鱼 `f=8`）单帧打磨到 50%/50% 叠图完全满意后锁定不动，其余帧直接复用基底并逐帧对齐变化部位，避免牵一发而动全身。
-- **镜像坐标系注意**：如 `fishing.ts` 经 `scale(-1.68, 1.68)` 水平镜像绘制，原图 `x` 越大对应画面越靠**左**，`x` 越小对应画面越靠**右**；修改「画面左右手/脚」前务必先确认坐标系方向。
-- **大帧数动作的分页带序号全帧网格 + 2× 局部放大审计**：超过 20 帧的长动作（如补妆 97 帧），按 10 帧/页输出原生 `1:1`、三列均带彩色帧号角标（`#XX OLD / #XX NEW / #XX 50/50`）的全帧对照表，方便按帧号精准定位问题；核心高密段（如 `#33–#61`）切出 2×/3× 局部放大叠图并先用脚本扫出关键特征色（丝带、波纹、轮廓墨线）的精确包围盒与中心点，再逐帧对齐，效率远高于看整页缩略图微调。
+1. **Build note**: if `dist/YIERBUBU/yierbubu.exe` is running locally, do not force-kill the user's process; `npm run build` clearing `dist/` will fail with `EPERM`, so always verify the build with `npx tsc --noEmit; npx vite build --emptyOutDir false`.
+2. **Acceptance criteria**: after finishing each WebP-removal conversion, provide:
+   - Old/new static key frames side by side + a **50%/50% overlay check** (add 2×–6× nearest-neighbor zoomed images for key details);
+   - A **full action-lifecycle motion preview** (entry → loop → exit, old and new on the same screen in 2×2, as `.webp`), plus a dark-background check of white-outline readability;
+   - After acceptance, do a code review, clean up redundant intermediate parameters/comments from iteration, and confirm there is no pixel-level regression before committing.
+3. **Keep this file in sync**: after finishing each conversion, promptly update the status in the progress table above, the cumulative freed-memory figure and the corresponding commit.
 
-### 2. Canvas 2D 矢量绘图核心技巧与避坑
-- **`Path2D` 镂空裁剪连线坑**：向同一个 `Path2D` 连续调用两次 `.ellipse()` 会在两椭圆间自动拉出一条隐形线段（曾导致布布头顶描边被误切）；正确做法是为每个洞单独 `new Path2D()`，再用 `clip.addPath(hole)` 合并，配合 `'evenodd'` 裁切。
-- **布布内耳与头线内缘齐平 / 转头前景右耳消黑线**：
-  - 静息/常规侧脸下，先画耳廓外圈与浅棕毛边、铺头底色，再画深棕内耳（`#553029`），最后用向内缩进半线宽的头顶毛色覆平内耳底缘并只在耳口处对头线留白；
-  - 侧转头让布布右耳进入前景时（如捏脸），改用「前景开放马蹄描边 + 浅棕毛色覆底 + 平底圆角 D 形深色内耳」，令马蹄两端圆头微钩与 D 形平直底边一同越过头顶边界进入头部；**务必同时对 `head.cheeks` 做略小于马蹄中心线的 `'evenodd'` 耳孔裁切，并确保马蹄最小起始角覆盖头线交点**，否则小幅度拉扯或反推时耳底会残留一段头顶细黑线。
-- **软体拉扯的圆润顶点、S 型凹弧与旋转轴心避坑**：
-  - 用 De Casteljau 算法在拉扯点 `tip` 处切分贝塞尔曲线，强制顶点两侧切线共线平滑并适度增益手柄，保证任意角度拉扯都呈饱满麻薯圆弧绝不挤尖；微收相邻太阳穴控制点即可自然刻出原版 S 型内凹；
-  - 头部微倾旋转轴心应放在头心附近（如 `(116, 108)`）而非下巴底部，避免旋转把上半张脸反向甩回、抵消右眼/右腮红/右脸外边缘的牵拉位移；对易倒置五官（如大幅下拽时的左眼与嘴巴）应在画面世界坐标系加硬性上界约束。
-- **活动头部与静息躯干间的领结/颈饰防露尖**：像一二 `collar` 这类宽于双肩、静息时靠脸颊遮盖两翼的颈饰，在头部大幅偏离（捏脸、揉头均复现过）时会向空气中露出细黑尖。通用解法是在绘制颈饰前按「躯干 + 垂臂」联合轮廓 `ctx.clip()`——既保证进出交互零突兀消失，又在任意偏转下沿肩颈自然收边不露尖。
-- **谨慎使用整体粗描边合并（Union Stroke）**：在 `chairLimbs.ts` 抬脚场景曾尝试用 `lineWidth = 19` 的底层联合描边来消重叠线，结果抹断了抬起脚丫的完整轮廓并使外形发胖；应保持各部件独立 `fill + stroke`，仅对局部交界做外科手术式微调。
-- **交界关节尖与无缝衔接**：
-  - **脚与桌边线**：描边末端须精准落在桌边线中心（需要露小尖时再顺势穿过约 `1.5px`），且脚部 `fill` 严禁越过描边盖住桌边线，否则会在交界处切出断点；
-  - **手臂关节小尖与填充收口**：抬爪帧让手臂起点顺势微探出脸颊线 `~2.2px` 形成圆润关节尖；前伸帧同步顺延脸颊下边线至滑动后的肩点 `p0x`，并在肩折下方加极细短折痕；同时抬高非交接帧的 `pawFill` 收口高度，防止白色填充误切下方鱼尾描边；
-  - **专属帧细节局部淡入**：仅属于交接帧 `f=8` 的脸颊下方细圆弧（`cheekUnderArcPath`）按距 `f=8` 的帧距平滑淡出，防止在抬爪/前伸帧留出悬空毛刺。
-- **童趣手写字、暗背景白边与手绘抖动（Comic Boil）**：
-  - 用轻微歪斜的二次贝塞尔与微鼓外框替代笔直矩形，保留童趣手写感；
-  - 底层先以 `#ffffff` 宽圆角描边（`lineWidth` 约本体 `2.5×`，`lineCap/lineJoin = 'round'`）打底，再绘深棕正文，确保深色桌面下依然醒目；
-  - 准备奇偶两套有细微单笔偏移与弧度差异的路径随帧切换，比整体刚性平移更贴近原版手绘抖动效果。
-- **渲染热路径零冗余分配**：静态形状与逆矩阵（如 `tileToBear = bearToTile.inverse()`）全部预建为模块级常量；每帧插值变化的动态曲线（如抚摸右手、散粉波纹）使用共享 `trace*` 辅助函数直接 `ctx.beginPath()` 绘制，避免每帧重复 `new Path2D()` 或矩阵求逆造成 GC 压力。
-- **「先全白底、再单条连续等粗描边」消连接缺口**：多部件拼接处（如手爪穹顶接右上臂肩线）若分两次「填白 + 描边」，后画的白色底色会反咬前一段黑线造成变细、缺口或台阶；正确做法是先铺完所有相邻白色底色，再用单条连续 `ctx.beginPath()...ctx.stroke()` 一次性等粗描边，保证接缝零缺口。
-- **手部/复合道具层级拆分、开放肩线联动与三次贝塞尔拱顶留白**：
-  - 握持道具的手背外侧不能向下封死成悬空闭合椭圆，应开放顺滑汇入身体肩线；肩线曲率直接由手背实际高度（如 `pArchEndY`）统一驱动，确保进场上升与退场下降在任意高度形态完全对称、不弯拱，并硬性限制肩线不越过头下缘；当手部下压远离下巴时，肩线维持在头下缘最高处不动，不要跟着手垂落到胸前；
-  - 复合道具须按真实前后遮挡拆层绘制（如粉饼盒拆成「粉扑下方的底座」与「粉扑前方的圆镜盖 + 左爪」），防止前层圆镜被粉扑盖住或粉扑悬空；
-  - 三次贝塞尔 `bezierCurveTo(..., ctrlY, ..., ctrlY, ...)` 的实际拱顶仅达到控制点高度的 `75%`（且内外描边各占半线宽）；绘制「绑手带上方白色爪顶」等嵌套弧顶时须按真实顶点高度抬高控制点并同步抬高前方道具内拱开口，避免留白被压扁。
-- **独立正向退场缓动、统一贝塞尔拓扑与无离屏早退插值**：
-  - 退场严禁把进场的 `easeOutCubic` 按 `1→0` 倒放（会导致起手斜率近 0 产生明显停顿、末段速度飙升 3 倍急坠）；应为退场单独设计带平滑初速与柔顺减速的正向曲线（如 `softDrop`）并取消进场时的向上起弧；
-  - 待机躯干向动作躯干过渡时，禁止用 `if (open < 0.01)` 切换不同段数曲线（会导致边缘闪烁），应全程使用相同段数逐控制点插值，且保持图层顺序与 `bearScene.ts` 一致（如待机左爪在领结之下、领结随头变换并裁在躯干与待机爪联合剪影内）；
-  - 早退/中断过渡无需维护 `blendLayer` 离屏 `<canvas>`，直接对当前帧与目标回位帧的矢量参数 `mixSpec` 插值（跨形态部件局部交叉淡入淡出）即可零离屏内存实现平滑回位；对于 `stretch.ts` 这类入/退场姿态跨度较大的切换，**严禁使用 `globalAlpha` 半透明交叉淡化**（会在 `handoff ≈ 0.5` 时出现明显双层重影），应改为 100% 不透明中点切换配合仿射平移/缩放/微旋对齐，零离屏、零 `getImageData` 且画面干净利落。
-- **Canvas 2D `+0.5px` 像素中心全局补偿**：从位图像素索引 `(x, y)` 扫描测得的描边中心 `(xStart + xEnd) / 2` 对应整数像素格子中心 `(x + 0.5, y + 0.5)`；在矢量绘制坐标系入口统一加 `ctx.translate(0.5, 0.5)`，可一次性消除全图 `(-0.5, -0.5)` 系统性偏移，显著提升 `inkIoU`。
-- **优先沿边缘黑线逐姿态独立拟合，慎用「单一路径整体缩放/插值」**：对头型、躯干、手臂等非刚性变形部位，若仅用 1 套基准轮廓乘以 `(sx, sy)` 缩放或做单一路径插值，极易在颊部外凸、腋下折角、腰腿转折处出现 2–4px 漂移；应先按帧间差异聚类出少量真正不同的核心姿态（如伸懒腰 29 帧实测仅 5 组独立姿态 + 2 个纯垂直平移帧），逐姿态用「外向内行列扫描 + 1px ASCII 蓝图」直接测出边缘黑线中心点并预建模块级 `Path2D`，实测仅改头部逐姿态拟合即可单轮提升 `inkIoU` 7% 以上。
-- **前景填充防「反咬」后层外描边**：当某前景部件（如高举拳头）绘制在躯干外描边之后时，若前景 `fill` 边界哪怕略微越过后层描边中心线，白色/毛色填充会直接把外黑线咬出明显缺口；正确做法是将前景 `fill` 的衔接边严格收齐在后层描边中心线上，并让前景外描边从衔接处顺势延伸一段无缝覆盖，确保外轮廓全程等粗无断点。
-- **5×–10× 邻近插值局部叠图 + 量化双指标（`silIoU` + `inkIoU`）闭环**：1× 预览极易忽略 1–2px 线宽差、拳心折痕越界、内侧手缺外边线、云朵瓣形偏移等问题；每次校准必须结合 `silIoU`（剪影重合度，目标 `≥0.98`）与 `inkIoU`（深色墨线重合度，目标 `≥0.75–0.83`）定位最差帧，并用 PowerShell `.NET System.Drawing.Bitmap`（`NearestNeighbor`）直接切出 5×–10× `OLD | NEW | 50/50` 局部审计图，确保双角色无遗漏。
+---
 
-### 3. 一二与布布人物模型绘制通用规范与经验
-- **基础调色与双角色差异对照**：
-  - 统一描边墨色 `#4a251f`（常规外轮廓 `lineWidth ≈ 4.0px`，`lineCap = 'round'`、`lineJoin = 'round'`）；
-  - **一二（熊猫）**：白毛 `#ffffff`、黑耳实心 `#4a251f`、领结双圆瓣实心 `#4a251f`（右瓣上缘略向内收口）、双脚底板带深棕脚垫（`clip` 在躯干轮廓内画深棕椭圆，且一二脚底轮廓需比布布多向下延展 ~2–3px 容纳脚垫）、开口舌/嘴内 `#ff9d9d`、眼下疲惫阴影 `#dcd4d1`；
-  - **布布（棕熊）**：暖棕毛 `#e0a68b`、开口嘴内为更饱和的珊瑚红 **`#fd7374`**（不可直接复用一二的 `#ff9d9d`）、眼下疲惫阴影 **`#cd8f73`**、无领结且无深棕脚垫；
-  - **布布开放下巴规则**：一二头型为完整封闭黑线，而布布下巴敞开自然汇入脖颈——与一二共享同一段外圈头部路径（仅省去底部闭合弧），左颊下巴线延至左臂上缘收口、右颊下巴线精确收在右颊角绝不伸入胸口。
-- **头部轮廓与双颊自然外凸**：原画头型绝非标准椭圆——头顶饱满圆润，右侧（原图坐标）从太阳穴向下微直滑落后，在下半脸颊处会**自然向外凸出 3–5px** 形成软糯圆鼓的婴儿肥轮廓，再圆润收向下巴；务必在太阳穴与颊峰间留出独立控制点刻画这条柔和 S 形过渡。
-- **双耳比例与布布内耳层次**：
-  - 一二与布布的**外耳轮廓尺寸必须保持一致**（如伸懒腰左侧耳 `rx ≈ 16.2, ry ≈ 17.4, tilt ≈ -0.18`），放大或调位时双角色须同步；
-  - 布布侧耳为三层同心结构：深棕外黑边（实测宽 `~4.0px`）→ 暖棕毛色弯月（宽 `~4.0px`）→ 饱满的深棕内耳 `#553029`（半径约 `rx - 6.0` × `ry - 6.4`，向头内侧偏移 `~2px`），内耳占比偏大，切忌画得过小显空。
-- **躯干与腿部交接折角**：胖熊躯干不是光滑水桶——「肚皮 → 左腿外侧」交界有轻微转折角，「右腰/背部 → 右腿外侧」交界有微微内收的腰线凹折再向外扩出圆润小腿，保留这两处 1–1.5px 的微折角会立刻还原原画的呆萌体态。
-- **五官线宽与神态细节**：
-  - 表情线宽普遍粗于常规 4px 外轮廓：用力挤眼 `> <` 约 `5.2px`、短眉 `3.8px`、嘴 `w` 约 `3.5px`；
-  - 呼气/疲惫/放松时的「一字眯眼」不是单一均匀圆头横棒，而是**上层略宽（`~3.8px`）+ 下层每端内收约 `1.1px`（`~3.2px`）**自然拼合成的**圆润倒梯形**；眼下配同倾角浅色小椭圆阴影增强慵懒感。
-- **手部折痕与内侧收拢手臂**：
-  - 握拳内部「人」字折痕须严格收在掌心毛色区域内，与拳头外黑线之间保留清晰毛色边距，绝不触碰或越出外边线；
-  - 收拢在体侧的内侧手臂（即使很窄）也必须同时保留**外侧黑线**、**内侧胸腋折痕**以及两条黑线之间的一小条毛色缝隙，不可把手臂外边线省掉合并成单条躯干线。
+## 5. Pure-Vector Pixel-Level Reproduction: Lessons and Pitfalls (Field-Tested)
 
-### 4. 本地自动化预览与验证环境避坑（Windows / PowerShell 5.1）
-- **Headless Edge 静/动态渲染标准管线**：
-  - 不要连 Vite dev server（HMR WebSocket 会让无头浏览器一直挂起）；
-  - 不要在启动 `http.createServer` 的同一 Node 进程内调用同步 `execFileSync('msedge.exe', ...)`（会阻塞事件循环导致静态请求死锁）；
-  - 正确流程：用 Vite `build()` 将对照页面打包到临时目录 → 本地静态 HTTP 服务接收页面 `POST` 的 `/upload` PNG 帧与 `/done` 信号 → **异步 `execFile`** 启动 `msedge.exe --headless=new --disable-gpu --no-first-run --disable-extensions --user-data-dir=<temp>` → `Promise.race` 加超时保护并在 `finally` 中 `edgeProc.kill()`（清理 `profileDir` 时用 `try/catch` 兜底防止 Windows 文件锁 `EPERM`）→ 用 `ffmpeg -vcodec libwebp` 合成循环动态预览图；脚本末尾显式 `process.exit(0)`（或对超时定时器 `.unref()`），避免渲染完成后仍空等定时器到期。
-- **暗底色检验白边与轮廓**：对照卡片与动图底色可选用中深灰（如 `#5a6370`），一次同时校验白色一二毛边、浅色零件与手写字外圈白边。
-- **清理重构后的哈希级零回归校验**：验收后清理中间态冗余变量、注释或重命名函数时，用渲染脚本重出静/细节图并比对 SHA-256 哈希，确认 bit-for-bit 无回归再提交。
-- **Windows 安装包干净打包避坑**：当 `dist/YIERBUBU/yierbubu.exe` 正在运行且 `dist/assets/` 因多次 `--emptyOutDir false` 积攒旧 `.js`/`.webp` 时，不要直接以 `dist/` 打包；应先 `npx vite build --outDir dist-release` 输出纯净前端，再通过临时 override JSON（`{"build":{"beforeBuildCommand":"","frontendDist":"../dist-release"}}`）执行 `npx tauri build --bundles nsis -c <override.json>`，打包后删除 `dist-release/`。本机 Rust 工具链位于 `study/.native-check-cache/{cargo,rustup}`，打包前需临时设置 `CARGO_HOME` / `RUSTUP_HOME` 并把 `$env:CARGO_HOME\bin` 写入 `PATH`。
-- **工具链约定**：本机 Python 未装 Pillow，除 `ffmpeg` + 独立 `.mjs` 脚本（避免 PowerShell 5.1 内联 `node -e` 被反引号/引号规则破坏；单张 PNG 输出记得加 `-update 1`）外，还可直接用 PowerShell 内置 `.NET System.Drawing.Bitmap`（`Add-Type -AssemblyName System.Drawing`）零依赖毫秒级扫描 PNG 墨线/色块坐标并拼装 2×/3× 局部放大审计图；原图删除前先备份至会话 `scratch/` 目录方便反复叠图校验。
+### 1. Outline measurement and iteration workflow (no eyeballing)
+- **Measure first, then draw (pixel stroke-center method)**: use `ffmpeg -i orig.webp -f rawvideo -pix_fmt rgba -` with a Node script to extract the original RGBA, scan rows and columns for the inner fill color and the adjacent dark-brown stroke pixels, and take `strokeCenter = (inkStart + inkEnd) / 2` (typical line width `4.1–4.4px`, half line width about `2.1–2.2px`) to derive Bézier anchors and control points directly; one round usually reaches <1px error.
+- **Use the two characters to complement each other when measuring outlines**:
+  - For the **outer outline** (such as feet, ears, head shape), scan **Bubu** frames first: Bubu has no large dark-brown foot pads or black ears to interfere, so the fur color and stroke boundary are crystal clear;
+  - For **Yier's dark-brown blocks** (foot pads, black ears), intersect the interior fur colors of Yier and Bubu in the same frame to get the arc boundary precisely.
+- **Check inter-frame differences before deciding the reuse strategy**: before building a multi-frame action, run a script to compute the inter-frame pixel diff matrix, eye pixel heights and part bounding boxes. For example, in the 20-frame slacking-off action it turned out that the head/body/fish/feet are basically still, with only a 10-frame right-hand loop, blinking at `f=11..13`, and a 2-frame odd/even text jitter.
+- **Distinguish the vector modeling routes for "fixed-timeline animation" versus "continuous mouse-driven interaction"**: fixed looping actions (whistling, slacking off) suit extracting key-frame paths and interpolating; but for 360° mouse-drag interactions (such as cheek pinching), forcibly reproducing a few discrete WebP frames easily causes outline gaps, shape jumps and torso drift, so build a continuous procedural deformation field directly from the closed baseline outline in `bearScene.ts`, which gives zero gaps, a stable seated posture and silky mouse response.
+- **Measure geometric invariants and local 4× zoom first, and reject intuitive exaggeration**: before converting, quantify cross-frame invariants and proportions with scripts to avoid distortion from scaling up by feel. For example, measuring the cheek pinch revealed that the right-eye-to-mouth and right-eye-to-right-blush distances are constant across all frames (so anchor rigidly around the right eye); that when the head turns left both ears scale only modestly (Yier `-5%/+13%`, Bubu `-7%/+10%`); and that only after a 4× zoom on Bubu's right ear did its true drawing show up as "a foreground horseshoe outline + a flat-bottomed D-shaped inner ear" rather than a round inner ear.
+- **Lock the core hand-off frame first, then roll out the whole loop**: first polish the most representative hand-off frame (such as `f=8` in slacking off) until its 50%/50% overlay is fully satisfactory, then lock it; the other frames reuse that base and are aligned frame by frame only at the changing parts, so touching one thing doesn't disturb everything.
+- **Mirrored coordinate system note**: for example, `fishing.ts` draws horizontally mirrored via `scale(-1.68, 1.68)`, so a larger original `x` is further **left** on screen and a smaller `x` is further **right**; always confirm the coordinate direction before changing "left/right hand/foot on screen".
+- **Paginated, numbered full-frame grids + 2× local zoom audit for actions with many frames**: for long actions of more than 20 frames (such as the 97-frame makeup), output native `1:1` full-frame comparison sheets at 10 frames per page, with all three columns carrying colored frame-number badges (`#XX OLD / #XX NEW / #XX 50/50`), so problems can be located by frame number; for the dense core segment (such as `#33–#61`), cut out 2×/3× local zoom overlays and first scan with a script for the exact bounding boxes and center points of key feature colors (ribbon, ripples, outline ink), then align frame by frame, which is far more efficient than tweaking from whole-page thumbnails.
+
+### 2. Canvas 2D vector drawing: key techniques and pitfalls
+- **`Path2D` cut-out clipping line pitfall**: calling `.ellipse()` twice in a row on the same `Path2D` automatically draws an invisible line segment between the two ellipses (this once wrongly cut Bubu's head-top outline); the right way is to create a separate `new Path2D()` for each hole, merge them with `clip.addPath(hole)`, and clip with `'evenodd'`.
+- **Bubu's inner ear flush with the inner edge of the head line / removing the black line on the foreground right ear when the head turns**:
+  - At rest or in an ordinary side view, first draw the outer ear ring and the light-brown fur edge and lay down the head base color, then draw the dark-brown inner ear (`#553029`), and finally cover the inner ear's bottom edge with the head-top fur color inset by half a line width, leaving a gap in the head line only at the ear opening;
+  - When the head turns sideways and Bubu's right ear comes to the foreground (such as in cheek pinching), switch to "foreground open horseshoe outline + light-brown fur base cover + flat-bottomed rounded D-shaped dark inner ear", so that the slightly hooked round ends of the horseshoe and the flat bottom edge of the D shape both cross the head-top boundary into the head; **you must also apply an `'evenodd'` ear-hole clip to `head.cheeks` slightly smaller than the horseshoe center line, and make sure the horseshoe's minimum start angle covers the head-line intersection**, otherwise a thin black head-top line segment remains at the ear base under small pulls or reverse motion.
+- **Rounded vertices, S-shaped concave arcs and rotation pivots in soft-body pulling**:
+  - Use the De Casteljau algorithm to split the Bézier curve at the pull point `tip`, force the tangents on both sides of the vertex to be collinear and smooth, and give the handles a modest boost, so a pull at any angle yields a plump mochi-like round arc that never pinches to a point; slightly pulling in the neighboring temple control points naturally carves the original's S-shaped concavity;
+  - Put the pivot for the slight head tilt near the head center (such as `(116, 108)`) rather than the bottom of the chin, so rotation doesn't swing the upper face back and cancel the pull displacement of the right eye / right blush / outer edge of the right cheek; for features prone to inverting (such as the left eye and mouth when pulled hard downward), add a hard upper bound in the on-screen world coordinate system.
+- **Preventing bow-tie/neck-ornament spikes between the moving head and the resting torso**: a neck ornament wider than the shoulders, like Yier's `collar`, whose wings are covered by the cheeks at rest, exposes thin black spikes into the air when the head moves far off (reproduced in both cheek pinching and head rubbing). The general fix is to `ctx.clip()` to the joint "torso + hanging arm" outline before drawing the ornament, which makes entering and leaving the interaction vanish with zero abruptness and tucks the edge neatly along the shoulder and neck at any deflection without spikes.
+- **Be careful with overall thick-stroke merging (Union Stroke)**: in `chairLimbs.ts`'s foot-raising scene, a bottom-layer union stroke with `lineWidth = 19` was tried to eliminate overlapping lines, but it erased the full outline of the raised foot and made the shape fat; keep each part as an independent `fill + stroke` and only do surgical micro-adjustments at local junctions.
+- **Joint nubs and seamless joins**:
+  - **Foot and desk edge line**: the stroke end must land exactly on the center of the desk edge line (when a small nub is needed, extend it through by about `1.5px`), and the foot `fill` must never cross the stroke and cover the desk edge line, otherwise a break is cut at the junction;
+  - **Arm joint nub and fill closure**: in the paw-raised frame, let the arm start poke slightly past the cheek line by `~2.2px` to form a rounded joint nub; in the reaching-forward frame, extend the cheek's lower edge line to the slid shoulder point `p0x` and add a very thin short crease below the shoulder fold; also raise the `pawFill` closure height on non-hand-off frames so the white fill doesn't wrongly cut the fishtail stroke below;
+  - **Local fade-in for frame-specific details**: the thin arc below the cheek (`cheekUnderArcPath`) that belongs only to hand-off frame `f=8` fades out smoothly by frame distance from `f=8`, so no dangling burr is left in paw-raising/reaching-forward frames.
+- **Playful handwriting, white outline on dark backgrounds and hand-drawn jitter (Comic Boil)**:
+  - Replace straight rectangles with slightly slanted quadratic Béziers and a slightly bulging frame to keep the playful handwritten feel;
+  - First lay a base of a wide `#ffffff` rounded stroke (`lineWidth` about `2.5×` the body, `lineCap/lineJoin = 'round'`), then draw the dark-brown body text, so it stays eye-catching on a dark desktop;
+  - Prepare odd and even path sets with subtle single-stroke offsets and curvature differences and switch them per frame, which is closer to the original's hand-drawn jitter than a rigid whole-shape shift.
+- **Zero redundant allocation in the render hot path**: static shapes and inverse matrices (such as `tileToBear = bearToTile.inverse()`) are all prebuilt as module-level constants; dynamic curves that change by interpolation every frame (such as the stroking right hand and the powder ripples) are drawn directly with shared `trace*` helpers using `ctx.beginPath()`, avoiding GC pressure from `new Path2D()` or matrix inversion every frame.
+- **"Lay all white fills first, then one continuous, uniform-width stroke" to remove join gaps**: where several parts join (such as the paw dome meeting the upper-right arm shoulder line), doing "fill white + stroke" twice lets the later white fill bite into the earlier black line, causing thinning, gaps or steps; the right way is to lay all adjacent white fills first and then stroke once with a single continuous `ctx.beginPath()...ctx.stroke()` at a uniform width, guaranteeing zero gaps at the seam.
+- **Layer splitting for hands/composite props, linked open shoulder lines and white space under cubic Bézier domes**:
+  - The outer side of the back of a hand holding a prop must not be closed off downward into a dangling closed ellipse; it should open and flow smoothly into the body's shoulder line. The shoulder-line curvature is driven uniformly by the actual back-of-hand height (such as `pArchEndY`), ensuring the entry rise and the exit drop are fully symmetric at any height without bowing, and the shoulder line is hard-limited from crossing the lower edge of the head; when the hand presses down away from the chin, the shoulder line stays at the highest point of the head's lower edge instead of following the hand down to the chest;
+  - Composite props must be drawn in layers split by true front/back occlusion (such as splitting the compact into "the base below the puff" and "the round mirror lid + left paw in front of the puff"), to prevent the front round mirror from being covered by the puff or the puff from floating;
+  - The actual dome of a cubic Bézier `bezierCurveTo(..., ctrlY, ..., ctrlY, ...)` reaches only `75%` of the control-point height (with the inner and outer strokes each taking half a line width); when drawing nested arcs such as the "white paw top above the strap", raise the control points by the real apex height and raise the inner arch opening of the prop in front at the same time, to keep the white space from being squashed.
+- **Independent forward exit easing, unified Bézier topology and offscreen-free early-exit interpolation**:
+  - The exit must never play the entry's `easeOutCubic` backwards from `1→0` (the near-zero slope at the start causes an obvious pause, and the end speed spikes 3× into an abrupt drop); design a separate forward curve with smooth initial speed and gentle deceleration for the exit (such as `softDrop`) and drop the upward arc used on entry;
+  - When transitioning from the idle torso to the action torso, never switch between curves with different segment counts via `if (open < 0.01)` (that makes edges flicker); interpolate control point by control point with the same segment count throughout, and keep the layer order consistent with `bearScene.ts` (such as the idle left paw under the bow tie, and the bow tie following the head transform and clipped inside the joint silhouette of the torso and idle paw);
+  - Early-exit/interrupt transitions need no `blendLayer` offscreen `<canvas>`: interpolating the vector parameters `mixSpec` between the current frame and the target return frame directly (local cross-fades for parts that change form) achieves a smooth return with zero offscreen memory; for switches like `stretch.ts` where entry/exit poses differ a lot, **never use `globalAlpha` translucent cross-fading** (it produces an obvious double-layer ghost at `handoff ≈ 0.5`); use a 100% opaque midpoint switch with affine translate/scale/micro-rotate alignment instead, with zero offscreen, zero `getImageData` and a clean, crisp picture.
+- **Global `+0.5px` pixel-center compensation in Canvas 2D**: the stroke center `(xStart + xEnd) / 2` measured by scanning bitmap pixel indices `(x, y)` corresponds to the integer pixel cell center `(x + 0.5, y + 0.5)`; adding `ctx.translate(0.5, 0.5)` at the entry of the vector drawing coordinate system removes the whole image's systematic `(-0.5, -0.5)` offset in one go and noticeably improves `inkIoU`.
+- **Fit each pose independently along the edge ink lines; use "one path scaled/interpolated as a whole" with caution**: for non-rigidly deforming parts such as head shape, torso and arms, scaling one baseline outline by `(sx, sy)` or interpolating a single path easily drifts 2–4px at the cheek bulge, the armpit corner and the waist/leg turn; first cluster the frames by inter-frame difference into a small set of truly different core poses (for example, stretch's 29 frames turned out to be only 5 independent poses + 2 pure vertical-translation frames), then for each pose measure the edge ink-line center points directly with "outside-in row/column scanning + a 1px ASCII blueprint" and prebuild module-level `Path2D`s; fitting only the head per pose raised `inkIoU` by over 7% in a single round.
+- **Prevent foreground fills from "biting" the back layer's outer stroke**: when a foreground part (such as a raised fist) is drawn after the torso's outer stroke, if the foreground `fill` boundary crosses the back layer's stroke center line even slightly, the white/fur fill bites an obvious gap out of the outer black line; the right way is to trim the foreground fill's joining edge exactly onto the back layer's stroke center line and let the foreground outer stroke extend a short way seamlessly from the join, ensuring a uniform-width outer outline with no breaks throughout.
+- **5×–10× nearest-neighbor local overlays + a closed loop on two quantitative metrics (`silIoU` + `inkIoU`)**: a 1× preview easily misses 1–2px line-width differences, fist-center creases crossing the edge, a missing outer line on the inner hand, shifted cloud lobes and the like; every calibration must combine `silIoU` (silhouette overlap, target `≥0.98`) and `inkIoU` (dark ink-line overlap, target `≥0.75–0.83`) to find the worst frames, and use PowerShell's `.NET System.Drawing.Bitmap` (`NearestNeighbor`) to cut out 5×–10× `OLD | NEW | 50/50` local audit images directly, making sure neither character is missed.
+
+### 3. General conventions and lessons for drawing the Yier and Bubu character models
+- **Base palette and comparison of the two characters**:
+  - A uniform stroke ink color `#4a251f` (regular outer outline `lineWidth ≈ 4.0px`, `lineCap = 'round'`, `lineJoin = 'round'`);
+  - **Yier (panda)**: white fur `#ffffff`, solid black ears `#4a251f`, solid two-lobed bow tie `#4a251f` (the upper edge of the right lobe tucks in slightly), foot soles with dark-brown pads (`clip` inside the torso outline and draw a dark-brown ellipse; Yier's sole outline must extend about 2–3px further down than Bubu's to hold the pad), open tongue/mouth interior `#ff9d9d`, tired under-eye shadow `#dcd4d1`;
+  - **Bubu (brown bear)**: warm brown fur `#e0a68b`, open mouth interior in a more saturated coral red **`#fd7374`** (do not reuse Yier's `#ff9d9d`), tired under-eye shadow **`#cd8f73`**, no bow tie and no dark-brown foot pads;
+  - **Bubu's open-chin rule**: Yier's head has a fully closed black line, while Bubu's chin is open and flows naturally into the neck; it shares the same outer head path as Yier (just omitting the closing arc at the bottom), with the left cheek's chin line extending to close at the top of the left arm, and the right cheek's chin line ending exactly at the right cheek corner, never reaching into the chest.
+- **Head outline and naturally bulging cheeks**: the original head shape is by no means a standard ellipse: the crown is full and round, and on the right side (in original coordinates) after dropping nearly straight from the temple, it **bulges naturally outward by 3–5px** at the lower cheek to form a soft, round baby-fat outline, then curves gently into the chin; leave an independent control point between the temple and the cheek peak to draw this gentle S-shaped transition.
+- **Ear proportions and the layering of Bubu's inner ear**:
+  - The **outer ear outline sizes of Yier and Bubu must stay the same** (such as the stretch left ear `rx ≈ 16.2, ry ≈ 17.4, tilt ≈ -0.18`); when enlarging or repositioning, change both characters together;
+  - Bubu's side ear is a three-layer concentric structure: dark-brown outer black edge (measured width `~4.0px`) → warm-brown fur crescent (width `~4.0px`) → a plump dark-brown inner ear `#553029` (radius about `rx - 6.0` × `ry - 6.4`, offset `~2px` toward the inside of the head); the inner ear takes a fairly large share, so never draw it too small and empty.
+- **Corner joint between torso and legs**: a chubby bear torso is not a smooth bucket: the "belly → outer left leg" junction has a slight turning corner, and the "right waist/back → outer right leg" junction has a slightly inward waist-line dent before flaring out into a round calf; keeping these two 1–1.5px micro-corners instantly restores the original's goofy, cute body.
+- **Facial-feature line widths and expression details**:
+  - Expression lines are generally thicker than the regular 4px outer outline: a hard squint `> <` is about `5.2px`, short brows `3.8px`, and the `w` mouth about `3.5px`;
+  - The "straight-line squint" when exhaling/tired/relaxed is not a single uniform round-capped bar but a **rounded inverted trapezoid** formed by joining **a wider upper layer (`~3.8px`) with a lower layer pulled in by about `1.1px` at each end (`~3.2px`)**; add a light small ellipse shadow at the same tilt under the eye to enhance the lazy feel.
+- **Hand creases and inner arms tucked against the body**:
+  - The "Λ"-shaped crease inside a fist must be kept strictly inside the fur-colored palm area, leaving a clear fur-colored margin from the fist's outer black line, never touching or crossing the outer edge;
+  - An inner arm tucked against the body (even a very narrow one) must keep both the **outer black line**, the **inner chest/armpit crease** and a small strip of fur color between the two black lines; do not drop the arm's outer edge line and merge it into a single torso line.
+
+### 4. Local automated preview and verification environment pitfalls (Windows / PowerShell 5.1)
+- **Standard headless Edge pipeline for static/animated rendering**:
+  - Do not connect to the Vite dev server (the HMR WebSocket leaves the headless browser hanging forever);
+  - Do not call a synchronous `execFileSync('msedge.exe', ...)` in the same Node process that started `http.createServer` (it blocks the event loop and deadlocks static requests);
+  - The correct flow: use Vite `build()` to bundle the comparison page into a temp directory → a local static HTTP server receives the page's `POST`ed `/upload` PNG frames and the `/done` signal → start `msedge.exe --headless=new --disable-gpu --no-first-run --disable-extensions --user-data-dir=<temp>` with **async `execFile`** → guard with `Promise.race` and a timeout, and call `edgeProc.kill()` in `finally` (use `try/catch` as a fallback when cleaning `profileDir` to avoid the Windows file-lock `EPERM`) → compose the looping animated preview with `ffmpeg -vcodec libwebp`; explicitly call `process.exit(0)` at the end of the script (or `.unref()` the timeout timer) so it doesn't idle waiting for the timer after rendering finishes.
+- **Dark-background check of white edges and outlines**: a mid-dark gray (such as `#5a6370`) works as the background of comparison cards and animations, letting you check at once Yier's white fur edge, light-colored parts and the white outline of handwritten text.
+- **Hash-level zero-regression check after cleanup/refactoring**: after acceptance, when cleaning redundant intermediate variables, comments or renaming functions, re-render the static/detail images with the render script and compare SHA-256 hashes to confirm bit-for-bit no regression before committing.
+- **Pitfall in clean packaging of the Windows installer**: when `dist/YIERBUBU/yierbubu.exe` is running and `dist/assets/` has accumulated old `.js`/`.webp` files from repeated `--emptyOutDir false` builds, do not package straight from `dist/`; first run `npx vite build --outDir dist-release` to output a clean frontend, then run `npx tauri build --bundles nsis -c <override.json>` with a temporary override JSON (`{"build":{"beforeBuildCommand":"","frontendDist":"../dist-release"}}`), and delete `dist-release/` after packaging. The local Rust toolchain lives in `study/.native-check-cache/{cargo,rustup}`; before packaging, temporarily set `CARGO_HOME` / `RUSTUP_HOME` and add `$env:CARGO_HOME\bin` to `PATH`.
+- **Toolchain conventions**: the local Python has no Pillow, so besides `ffmpeg` + standalone `.mjs` scripts (to avoid PowerShell 5.1 inline `node -e` being broken by backtick/quote rules; remember to add `-update 1` for single PNG output), you can also use PowerShell's built-in `.NET System.Drawing.Bitmap` (`Add-Type -AssemblyName System.Drawing`) to scan PNG ink lines/color-block coordinates in milliseconds with zero dependencies and assemble 2×/3× local zoom audit images; back up the original images to the session `scratch/` directory before deleting them so they can be overlaid repeatedly for checks.

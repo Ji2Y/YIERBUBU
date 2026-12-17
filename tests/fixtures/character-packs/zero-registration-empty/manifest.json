@@ -1,19 +1,19 @@
 {
   "apiVersion": 1,
   "id": "example.zero.empty",
-  "name": "零注册空数组版",
+  "name": "Zero-registration (empty array)",
   "version": "1.0.0",
   "author": "YIERBUBU Examples",
   "members": [
     {
       "id": "leaf",
-      "name": "小叶",
+      "name": "Leaf",
       "model": "characters/a.json",
       "actions": []
     },
     {
       "id": "bud",
-      "name": "小芽",
+      "name": "Bud",
       "model": "characters/b.json",
       "actions": []
     }

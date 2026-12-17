@@ -186,7 +186,7 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_DUPLICATE_PACK_ID",
                 "manifest.id",
-                format!("角色包 \"{pack_id}\" 已安装，请先切出并卸载旧版本后再重新导入"),
+                format!("Character pack \"{pack_id}\" is already installed. Switch away from it and uninstall the old version before importing again"),
             ));
         }
 
@@ -361,14 +361,14 @@ impl CharacterPackStore {
             return Err(PackError::single(
                 "ERR_CANNOT_UNINSTALL_BUILTIN",
                 "packId",
-                "内置角色包不支持卸载",
+                "Built-in character packs cannot be uninstalled",
             ));
         }
         if active_selection.pack_id == pack_id {
             return Err(PackError::single(
                 "ERR_PACK_IN_USE",
                 "packId",
-                "请先切换到其他角色包后再卸载当前包",
+                "Switch to another character pack before uninstalling the current one",
             ));
         }
 
@@ -693,12 +693,12 @@ mod tests {
         let manifest = serde_json::to_vec(&serde_json::json!({
             "apiVersion": 1,
             "id": "example.limit",
-            "name": "极限合法模型包",
+            "name": "Max-Limits Model Pack",
             "version": "1.0.0",
             "author": "StressTester",
             "members": [
-                { "id": "alpha", "name": "阿尔法", "model": "characters/a.json" },
-                { "id": "beta", "name": "贝塔", "model": "characters/b.json" }
+                { "id": "alpha", "name": "Alpha", "model": "characters/a.json" },
+                { "id": "beta", "name": "Beta", "model": "characters/b.json" }
             ]
         }))
         .unwrap();

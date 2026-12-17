@@ -68,7 +68,7 @@ assert.equal(sameCharacterRef(DEFAULT_CHARACTER_REF, YIER_REF), true);
 assert.equal(isLegacyCharacterName('一二'), true);
 assert.equal(isLegacyCharacterName('布布'), true);
 assert.equal(isLegacyCharacterName('yier'), false);
-assert.equal(isLegacyCharacterName('小叶'), false);
+assert.equal(isLegacyCharacterName('Leaf'), false);
 
 assert.deepEqual(legacyCharacterToRef('一二'), { packId: 'builtin.yierbubu', memberId: 'yier' });
 assert.deepEqual(legacyCharacterToRef('布布'), { packId: 'builtin.yierbubu', memberId: 'bubu' });
@@ -84,23 +84,23 @@ assert.equal(refToLegacyCharacter(null), undefined);
 // 3. Build multi-pack catalog covering duplicate display names & cross-pack same memberId
 const sameNamePack = {
   id: 'example.twins',
-  name: '一二和布布', // Intentionally duplicates builtin pack display name!
+  name: 'Yier & Bubu', // Intentionally duplicates builtin pack display name!
   version: '1.0.0',
   author: 'Test',
   members: [
-    { id: 'twin_a', name: '一二' }, // Both members intentionally share display name "一二"!
-    { id: 'twin_b', name: '一二' },
+    { id: 'twin_a', name: 'Yier' }, // Both members intentionally share display name "Yier"!
+    { id: 'twin_b', name: 'Yier' },
   ],
 };
 
 const crossPackSameMemberId = {
   id: 'example.cross',
-  name: '跨包同名成员ID测试',
+  name: 'Cross-pack same member ID test',
   version: '1.0.0',
   author: 'Test',
   members: [
-    { id: BUILTIN_MEMBER_YIER, name: '小叶' }, // Same memberId as builtin yier!
-    { id: BUILTIN_MEMBER_BUBU, name: '小芽' }, // Same memberId as builtin bubu!
+    { id: BUILTIN_MEMBER_YIER, name: 'Leaf' }, // Same memberId as builtin yier!
+    { id: BUILTIN_MEMBER_BUBU, name: 'Bud' }, // Same memberId as builtin bubu!
   ],
 };
 
@@ -127,8 +127,8 @@ for (const pack of packs) {
 const twinA = catalog.resolve({ packId: 'example.twins', memberId: 'twin_a' });
 const twinB = catalog.resolve({ packId: 'example.twins', memberId: 'twin_b' });
 assert(twinA && twinB);
-assert.equal(twinA.member.name, '一二');
-assert.equal(twinB.member.name, '一二');
+assert.equal(twinA.member.name, 'Yier');
+assert.equal(twinB.member.name, 'Yier');
 assert.equal(twinA.member.id, 'twin_a');
 assert.equal(twinB.member.id, 'twin_b');
 assert.equal(sameCharacterRef(twinA.ref, YIER_REF), false);
@@ -139,8 +139,8 @@ assert.deepEqual(catalog.partnerOf(twinB.ref), { packId: 'example.twins', member
 const crossYier = { packId: 'example.cross', memberId: 'yier' };
 const crossBubu = { packId: 'example.cross', memberId: 'bubu' };
 assert.equal(sameCharacterRef(crossYier, YIER_REF), false);
-assert.equal(catalog.resolve(crossYier)?.member.name, '小叶');
-assert.equal(catalog.resolve(YIER_REF)?.member.name, '一二');
+assert.equal(catalog.resolve(crossYier)?.member.name, 'Leaf');
+assert.equal(catalog.resolve(YIER_REF)?.member.name, 'Yier');
 assert.deepEqual(catalog.partnerOf(crossYier), crossBubu);
 assert.deepEqual(catalog.partnerOf(YIER_REF), BUBU_REF);
 

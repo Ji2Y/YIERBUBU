@@ -47,12 +47,12 @@ const body = new Path2D(`
   C 12 30 20 23 20 9 L 20 -6 C 20 -20 15 -30 0 -30 Z
 `);
 const buttons = new Path2D('M -19 -5 Q 0 -8 19 -5 M 0 -30 V -24 M 0 -12 V -7');
-// 按键区域与分界曲线精确对齐，在鼠标主体裁剪内绘制按下高亮。
+// Key regions align exactly with the dividing curves; draw the pressed highlight inside the mouse body clip.
 const leftButtonRegion = new Path2D('M -22 -32 L 0 -32 L 0 -6.5 Q -9.5 -6.5 -19 -5 L -22 -5 Z');
 const rightButtonRegion = new Path2D('M 0 -32 L 22 -32 L 22 -5 L 19 -5 Q 9.5 -6.5 0 -6.5 Z');
 
 const restGripLocal: Record<'normal' | 'reversed', Readonly<MousePosition>> = {
-  // 掌心搭在靠身体一侧的边缘，留出前端的按键和滚轮。
+  // The palm rests on the edge nearest the body, leaving the front buttons and wheel clear.
   normal: { x: 10, y: -4 },
   reversed: { x: -8, y: 16 },
 };
@@ -183,7 +183,7 @@ export function drawMouse(
   ctx.strokeStyle = ink;
   ctx.lineWidth = 2.8;
 
-  // 鼠标反向后，底壳仍向画面下方偏移。
+  // With reversed keyboard & mouse, the bottom shell still shifts toward the bottom of the frame.
   const sideOffset = devicesFacePet ? -3 : 3;
   ctx.translate(0, sideOffset);
   ctx.fillStyle = pink ? '#dc8ea4' : '#a5c9c8';
@@ -245,7 +245,7 @@ export function drawMouseClickEffects(
   const palette = pink ? clickEffectStyles.pink : clickEffectStyles.teal;
   const badgeInk = pink ? '#58342c' : '#48241c';
 
-  // 先画所有波纹和星芒，再画浮起标签，确保文字清晰不被遮挡。
+  // Draw all ripples and sparkles first, then the floating label, so the text stays clear and unobstructed.
   for (const effect of effects) {
     const age = Math.max(0, now - effect.startedAt);
     const rippleDuration = 340;
@@ -281,7 +281,7 @@ export function drawMouseClickEffects(
     ctx.arc(0, 0, mix(3, 13.5, ease), 0, Math.PI * 2);
     ctx.stroke();
 
-    // 四向小星芒
+    // Four small sparkles
     ctx.globalAlpha = 0.92 * (1 - t);
     ctx.strokeStyle = style.spark;
     ctx.lineWidth = mix(2.1, 0.8, ease);
@@ -321,7 +321,7 @@ export function drawMouseClickEffects(
     const drift = effect.driftX * (1 - (1 - t) ** 2);
     const badgeWidth = 36;
     const badgeHeight = 18;
-    // 提示移到鼠标外侧，点击时仍能看见掌尖和按键波纹。
+    // Move the hint outside the mouse so the palm tip and key ripples stay visible while clicking.
     const badgeX = clamp(effect.x + drift - 38, badgeWidth / 2 + 8, sceneWidth - badgeWidth / 2 - 6);
     const badgeY = Math.max(badgeHeight / 2 + 6, effect.y - 57 - rise);
 

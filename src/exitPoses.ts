@@ -1,4 +1,4 @@
-// 640 × 560 原画坐标。墨色剪影打底，毛色路径用奇偶填充留出五官和耳心。
+// 640 × 560 original art coordinates. Dark ink silhouette as the base; fur paths use even-odd fill to leave the facial features and ear centers.
 interface ExitPose {
   outline: Path2D;
   fur: Path2D;
@@ -15,14 +15,14 @@ interface ExitFrame {
   chairTop: number;
   chairBottom: number;
   chair: Path2D;
-  // #9、#10、#20、#21 的椅壳遮挡边界因角色而异。
+  // The chair shell's occlusion boundaries at #9, #10, #20, #21 differ by character.
   bubuChair?: Path2D;
   limbs?: { width: number; folds: Path2D };
 }
 
 const bracedPads = new Path2D('M101 460 Q140 428 152 441 C145 463 156 478 151 500 L99 493 Z');
 
-// 四肢折线随转椅远离而变细。#13、#14 背向画面，#20 起只剩右缘剪影。
+// Limb polylines thin out as the swivel chair moves away. #13, #14 face away from the screen; from #20 only the right-edge silhouette remains.
 export const exitFrames: readonly ExitFrame[] = [
   { // #3
     chairTop: 275,

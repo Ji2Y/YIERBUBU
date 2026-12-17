@@ -11,8 +11,8 @@
  *      - Handles very long pack/member names & duplicate member display names across packs cleanly
  *      - Checks minimum settings viewport width (360px): no horizontal overflow (scrollWidth <= clientWidth)
  *      - Distinct (packId, memberId) buttons send exact request_character_selection payload
- *      - Displays capability tags, pending hidden-window status ("显示桌宠后生效"), fallback reason, errors
- *      - Active pack uninstall button is disabled ("使用中"); switching to builtin re-enables & completes uninstall
+ *      - Displays capability tags, pending hidden-window status ("Takes effect once the pet is shown"), fallback reason, errors
+ *      - Active pack uninstall button is disabled ("In use"); switching to builtin re-enables & completes uninstall
  *      - Changing opacity / keyboardLayout does NOT reset active external pack back to builtin
  *      - Keyboard focusability & aria-pressed semantics
  *   3. E3 Custom pet menu (pet-menu.html with mocked window.__TAURI__):
@@ -345,7 +345,7 @@ function installPetMock(pack) {
     tick(240);
     check(translated(-18), 'Missing directional handoff');
     tick(400);
-    check(canvas.getAttribute('aria-label') === '小芽' && !translated(-18), 'Handoff did not finish');
+    check(canvas.getAttribute('aria-label') === 'Bud' && !translated(-18), 'Handoff did not finish');
     const idleFrames = frames;
     tick(4200);
     check(frames > idleFrames && frames < idleFrames + 24, 'Zero-action member must blink and sleep between blinks');
@@ -456,22 +456,22 @@ async function runTests(port, baseUrl) {
       packs: [
         {
           id: 'example.sprouts',
-          name: '超长角色包名称测试_SuperLongCharacterPackTitleForEllipsisOverflowCheck_0123456789',
+          name: 'LongCharacterPackNameTest_SuperLongCharacterPackTitleForEllipsisOverflowCheck_0123456789',
           version: '1.0.0',
           author: '<img src=x onerror="window.__xss=1">Author',
           members: [
-            { id: 'leaf', name: '小叶', supportedTriggers: ['pointer', 'menu', 'idle', 'random'], menuActions: [{ id: 'wiggle', label: '抖叶子' }] },
-            { id: 'bud', name: '超长成员名字测试_SuperLongMemberNameOverflowCheck', supportedTriggers: ['idle'], menuActions: [] }
+            { id: 'leaf', name: 'Leaf', supportedTriggers: ['pointer', 'menu', 'idle', 'random'], menuActions: [{ id: 'wiggle', label: 'Wiggle Leaves' }] },
+            { id: 'bud', name: 'LongMemberNameTest_SuperLongMemberNameOverflowCheck', supportedTriggers: ['idle'], menuActions: [] }
           ]
         },
         {
           id: 'example.duplicate',
-          name: '同名测试包',
+          name: 'Duplicate name test pack',
           version: '0.2.0',
           author: 'Tester',
           members: [
-            { id: 'dup_a', name: '小叶', supportedTriggers: [], menuActions: [] },
-            { id: 'dup_b', name: '小豆', supportedTriggers: [], menuActions: [] }
+            { id: 'dup_a', name: 'Leaf', supportedTriggers: [], menuActions: [] },
+            { id: 'dup_b', name: 'Pea', supportedTriggers: [], menuActions: [] }
           ]
         }
       ],
@@ -509,7 +509,7 @@ async function runTests(port, baseUrl) {
               },
               characterSelection: window.__mockState.selection,
               selectionVersion: window.__mockState.selectionVersion,
-              selectionFallbackReason: '上次使用的角色包已移除，已切回内置角色。',
+              selectionFallbackReason: 'The last used character pack was removed. Switched back to the built-in character.',
               autostart: false,
               gameMode: false,
             };
@@ -534,7 +534,7 @@ async function runTests(port, baseUrl) {
           }
           if (cmd === 'uninstall_character_pack') {
             if (window.__mockState.selection.packId === args.packId) {
-              throw { code: 'PACK_IN_USE', message: '该角色包正在使用中' };
+              throw { code: 'PACK_IN_USE', message: 'This character pack is in use' };
             }
             window.__mockState.packs = window.__mockState.packs.filter((p) => p.id !== args.packId);
             return null;
@@ -543,7 +543,7 @@ async function runTests(port, baseUrl) {
             return '/tmp/fake.ybpack';
           }
           if (cmd === 'install_character_pack') {
-            throw { code: 'ARCHIVE_CORRUPT', message: '压缩包损坏', field: 'archive' };
+            throw { code: 'ARCHIVE_CORRUPT', message: 'Archive is corrupt', field: 'archive' };
           }
           if (cmd === 'set_pet_preference') {
             queueMicrotask(() => {
@@ -600,14 +600,14 @@ async function runTests(port, baseUrl) {
     assert(initial.cardCount === 2, `Expected 2 pack cards, got ${initial.cardCount}`);
     assert(initial.injectedImgs === 0 && !initial.xssTriggered, 'XSS payload must render as pure text');
     assert(initial.authorText.includes('<img src=x'), `Author text should render literal string: ${initial.authorText}`);
-    assert(initial.fallbackShown.includes('已移除'), `Fallback reason missing: ${initial.fallbackShown}`);
-    assert(initial.activeUninstallDisabled && initial.activeUninstallText === '使用中', 'Active pack uninstall must be disabled');
+    assert(initial.fallbackShown.includes('removed'), `Fallback reason missing: ${initial.fallbackShown}`);
+    assert(initial.activeUninstallDisabled && initial.activeUninstallText === 'In use', 'Active pack uninstall must be disabled');
     assert(!initial.inactiveUninstallDisabled, 'Inactive pack uninstall must be enabled');
     assert(initial.switchBuiltinVisible, 'Switch-to-builtin button should be visible while external pack is active');
     assert(initial.overflowX <= 1, `Horizontal overflow at 340px minWidth viewport: ${initial.overflowX}px`);
 
-    // Verify duplicate display name ("小叶") in second pack selects (example.duplicate, dup_a)
-    // and deferred hidden-window status shows "显示桌宠后生效"
+    // Verify duplicate display name ("Leaf") in second pack selects (example.duplicate, dup_a)
+    // and deferred hidden-window status shows "Takes effect once the pet is shown"
     const interactRes = await evalJson(`
       window.__mockState.deferNext = true;
       const dupCard = document.querySelector('.pack-card[data-pack-id="example.duplicate"]');
@@ -661,14 +661,14 @@ async function runTests(port, baseUrl) {
         builtinSwitchHidden,
         canUninstallNow,
         remainingCards,
-        emptyVisible: Boolean(emptyEl && emptyEl.textContent.includes('导入 .ybpack')),
+        emptyVisible: Boolean(emptyEl && emptyEl.textContent.includes('Import .ybpack')),
         emptyWhiteSpace: emptyStyle?.whiteSpace ?? null,
         emptyClipped,
         importClipped,
       };
     `);
     assert(interactRes.focusedOk, 'Member button should accept keyboard focus');
-    assert(interactRes.deferredMsg.includes('显示桌宠后生效'), `Expected deferred message, got: ${interactRes.deferredMsg}`);
+    assert(interactRes.deferredMsg.includes('Takes effect once the pet is shown'), `Expected deferred message, got: ${interactRes.deferredMsg}`);
     assert(
       interactRes.lastReq?.args?.selection?.packId === 'example.duplicate'
         && interactRes.lastReq?.args?.selection?.memberId === 'dup_a',
@@ -692,7 +692,7 @@ async function runTests(port, baseUrl) {
         character: '一二',
         isBuiltin: true,
         theme: 'warm',
-        switchLabel: '叫布布来顶班',
+        switchLabel: 'Hand Over to Bubu',
         selectionVersion: 1,
         menuActions: [],
         expandLeft: false,
@@ -748,7 +748,7 @@ async function runTests(port, baseUrl) {
         character: '一二',
         isBuiltin: false,
         theme: 'cool',
-        switchLabel: '叫小芽来顶班',
+        switchLabel: 'Hand Over to Bud',
         selectionVersion: 5,
         menuActions: [],
         expandLeft: false,
@@ -775,11 +775,11 @@ async function runTests(port, baseUrl) {
         character: '一二',
         isBuiltin: false,
         theme: 'warm',
-        switchLabel: '叫小芽来顶班',
+        switchLabel: 'Hand Over to Bud',
         selectionVersion: 7,
         menuActions: [
-          { id: 'wiggle', label: '抖抖叶子' },
-          { id: 'stretch_leaf', label: '伸展枝条' },
+          { id: 'wiggle', label: 'Wiggle Leaves' },
+          { id: 'stretch_leaf', label: 'Stretch Branch' },
         ],
         expandLeft: false,
         layoutSeq: 3,
@@ -807,7 +807,7 @@ async function runTests(port, baseUrl) {
         character: '布布',
         isBuiltin: true,
         theme: 'cool',
-        switchLabel: '叫一二来顶班',
+        switchLabel: 'Hand Over to Yier',
         selectionVersion: 8,
         menuActions: [],
         expandLeft: false,
@@ -842,12 +842,12 @@ async function runTests(port, baseUrl) {
     `);
 
     assert(menuChecks.builtinInteractVisible && menuChecks.builtinTheme === 'warm', `Builtin menu check failed: ${JSON.stringify(menuChecks)}`);
-    assert(menuChecks.zeroInteractHidden && menuChecks.zeroTheme === 'cool' && menuChecks.zeroSwitch === '叫小芽来顶班', `0-action external menu failed: ${JSON.stringify(menuChecks)}`);
-    assert(menuChecks.zeroSwitchAfterPrefs === '叫小芽来顶班', 'pet-preferences must not clobber external pack menu label');
+    assert(menuChecks.zeroInteractHidden && menuChecks.zeroTheme === 'cool' && menuChecks.zeroSwitch === 'Hand Over to Bud', `0-action external menu failed: ${JSON.stringify(menuChecks)}`);
+    assert(menuChecks.zeroSwitchAfterPrefs === 'Hand Over to Bud', 'pet-preferences must not clobber external pack menu label');
     assert(menuChecks.zeroFit.width < menuChecks.builtinFit.width - 100, `0-action menu width should collapse to root-only: ${menuChecks.zeroFit.width} vs ${menuChecks.builtinFit.width}`);
     assert(menuChecks.customInteractVisible && menuChecks.customPanelVisible, 'Custom interact submenu should open');
     assert(
-      menuChecks.customItemLabels.join(',') === '抖抖叶子,伸展枝条',
+      menuChecks.customItemLabels.join(',') === 'Wiggle Leaves,Stretch Branch',
       `Custom menu items mismatch: ${JSON.stringify(menuChecks.customItemLabels)}`,
     );
     assert(

@@ -13,7 +13,7 @@
  *   1. cold-start   (load + settle)
  *   2. sit          (idle sitting)
  *   3. typing       (deterministic typing sequence with chords)
- *   4. switch       (bidirectional character switch: 一二 -> 布布 -> 一二)
+ *   4. switch       (bidirectional character switch: Yier -> Bubu -> Yier)
  *   5. hide-restore (10 hide/restore visibility cycles)
  *   6. settle       (post-workload resting settle)
  *
@@ -36,7 +36,7 @@ const PROFILES = {
   a2: {
     sitMs: 6_000,
     typingMs: 8_000,
-    switchCycles: 2, // 1x 一二->布布 + 1x 布布->一二
+    switchCycles: 2, // 1x Yier->Bubu + 1x Bubu->Yier
     hideRestoreCycles: 10,
     settleMs: 6_000,
   },

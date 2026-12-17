@@ -1,17 +1,17 @@
-# Ubuntu 22.04 兼容说明
+# Ubuntu 22.04 Compatibility Notes
 
-项目已将 Linux 发布包的构建基线调整为 **Ubuntu 22.04 amd64**，同时保留 Ubuntu 24.04 作为安装兼容性检查目标。相关流程尚需在 Linux CI 和实机上运行验证。
+The Linux release package is now built on a **Ubuntu 22.04 amd64** baseline, with Ubuntu 24.04 kept as an install-compatibility check target. The workflow still needs to be verified on Linux CI and real hardware.
 
-完整依赖安装、源码运行、打包和桌面操作说明见 [Ubuntu 22.04 / 24.04 指南](ubuntu-24.04.md)。
+For the full guide to installing dependencies, running from source, packaging, and desktop usage, see the [Ubuntu 22.04 / 24.04 guide](ubuntu-24.04.md).
 
-22.04 上请确认：
+On 22.04, make sure that:
 
-- 使用 **Ubuntu on Xorg（X11）** 会话，以获得全局键鼠同步；Wayland 下目前只响应桌宠窗口内输入。
-- 启用本系统的 Universe、updates 和 security 软件源，再安装 `libwebkit2gtk-4.1-dev`。Tauri 2 使用 WebKitGTK 4.1，不能用 4.0 替代。
-- 使用 Node.js 22、npm 和 Rust stable；22.04 的默认系统 Node.js 可能不满足项目构建要求。
-- 需要同时支持 22.04 / 24.04 时，在 **22.04 上构建**；不要直接使用先前在 24.04 上生成的包。
+- You use an **Ubuntu on Xorg (X11)** session to get global keyboard & mouse sync. Under Wayland, the pet currently only responds to input inside its own window.
+- The Universe, updates, and security repositories for your release are enabled before you install `libwebkit2gtk-4.1-dev`. Tauri 2 uses WebKitGTK 4.1; 4.0 is not a substitute.
+- You use Node.js 22, npm, and Rust stable. The default system Node.js on 22.04 may not meet the project's build requirements.
+- If you need to support both 22.04 and 24.04, **build on 22.04**. Do not reuse packages previously built on 24.04.
 
-准备好依赖后，在 Ubuntu 22.04 的项目目录执行：
+Once the dependencies are ready, run this in the project directory on Ubuntu 22.04:
 
 ```bash
 npm ci
@@ -19,6 +19,6 @@ npm run tauri:build -- --bundles deb -- --locked
 sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ```
 
-安装后执行 `yierbubu`，或从应用列表启动。CI 以同一个 22.04 构建的 `.deb` 检查两个系统的安装和动态库依赖，通过后才执行标签发布。
+After installing, run `yierbubu` or launch it from the app list. CI uses the same 22.04-built `.deb` to check installation and dynamic library dependencies on both systems, and tagged releases only go out after those checks pass.
 
-选择 22.04 作为构建基线符合 [Tauri 对 Debian/Ubuntu 二进制兼容性的建议](https://v2.tauri.app/distribute/debian/#limitations)。所需的 WebKitGTK 4.1 开发包可在 [Ubuntu jammy-updates 软件源](https://packages.ubuntu.com/jammy-updates/libwebkit2gtk-4.1-dev)中获取。
+Choosing 22.04 as the build baseline follows [Tauri's advice on Debian/Ubuntu binary compatibility](https://v2.tauri.app/distribute/debian/#limitations). The required WebKitGTK 4.1 development package is available from the [Ubuntu jammy-updates repository](https://packages.ubuntu.com/jammy-updates/libwebkit2gtk-4.1-dev).

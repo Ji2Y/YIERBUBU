@@ -1,118 +1,118 @@
-# YIERBUBU 外置角色包用户与作者指南（`.ybpack`）
+# YIERBUBU Character Pack Guide for Users and Authors (`.ybpack`)
 
-> 格式字段与全部错误码规范见 [外置角色包格式规范](character-pack-format.md)；发版前请同时核对 [发布指南](release-guide.md)。
-
----
-
-## 一、用户篇：导入、切换、升级与卸载
-
-### 1. 导入与启用角色包
-
-1. 右键点击桌宠（或从系统托盘 / 菜单栏）打开 **设置…**。
-2. 在设置页最底部的 **外置角色包** 区域中，点击 **导入 .ybpack**，在系统文件选择器中选中本地 `.ybpack` 文件。
-3. 导入成功后，列表会展示角色包名称、版本、作者、两位成员按钮及支持的动作能力标签。
-4. 点击任一成员按钮即可切换：主窗口会先离线编译并试绘，确认无误后再保存并更新右键菜单；如果桌宠当前处于隐藏状态，设置页会提示「显示桌宠后生效」，等恢复显示桌宠后自动完成切换。
-
-> **安全说明**：应用会把通过校验的副本托管到独立的应用数据目录（`character-packs/`），**不会修改或删除你原本存放的 `.ybpack` 文件**。角色包仅包含纯矢量与动作数据，不执行任何脚本、网页或插件代码。
-
-### 2. 同包换人与切回内置
-
-- **同包换人**：右键点击桌宠，选择顶部的换人项（例如「叫小芽来顶班」）即可在当前角色包的搭档之间切换；如果作者未声明交班动画，会直接完成切换而不额外等待。
-- **随时切回内置**：在设置页点击 **切回内置**，或直接选择顶部的「一二 / 布布」单选按钮。
-- **浏览器预览模式**：不启动 Tauri 桌面端、直接运行 `npm run dev` 预览网页时，只演示内置角色，不显示不可用的导入按钮。
-
-### 3. 卸载与覆盖更新
-
-- **保护机制**：无法卸载内置包，也无法直接卸载**当前正在使用**的外置包（按钮显示为「使用中」）。请先切回内置角色或其他角色包，再点击 **卸载**。
-- **安装同名新版本**：首版默认拒绝覆盖已安装的同 ID 角色包，请先切出并卸载旧版后再导入新版。
-
-### 4. 旧版配置升级与异常回退
-
-- 从旧版本（仅记录「一二 / 布布」）升级后，应用会自动沿用原有内置角色及所有窗口位置、透明度、键盘布局、休息提醒等设置。
-- 如果重启时发现上次启用的外置角色包被移除或磁盘文件损坏，应用会自动回退到上次使用的内置角色并在设置页给出提示，**不会清空你的其他偏好设置或窗口位置**，其他正常安装的包也不受影响。
+> For format fields and the full list of error codes, see the [Character Pack Format Specification](character-pack-format.md). Before releasing, also check the [Release Guide](release-guide.md).
 
 ---
 
-## 二、作者篇：从零制作并验证一个 `.ybpack`
+## Part 1: For Users: Import, Switch, Upgrade, and Uninstall
 
-仓库已提供可直接复制修改的原创样包目录：[examples/character-packs/sprouts-starter/](../examples/character-packs/sprouts-starter/)。
+### 1. Importing and Enabling a Character Pack
 
-### 1. 目录结构
+1. Right-click the pet (or use the system tray / menu bar) and open **Settings…**.
+2. In the **Character Packs** section at the bottom of the Settings page, click **Import .ybpack** and pick a local `.ybpack` file in the system file picker.
+3. After a successful import, the list shows the pack's name, version, author, the two member buttons, and tags for the supported action capabilities.
+4. Click either member button to switch. The main window first compiles the pack offline and does a trial render; once that succeeds it saves the choice and updates the right-click menu. If the pet is currently hidden, Settings shows "Takes effect once the pet is shown", and the switch completes automatically when the pet is shown again.
 
-每个角色包包含**一对（2 名）角色**，仅允许以下白名单文件：
+> **Security note**: The app stores a validated copy in its own app data directory (`character-packs/`) and **never modifies or deletes your original `.ybpack` file**. A character pack contains only pure vector and action data; it does not run any scripts, web pages, or plugin code.
+
+### 2. Switching Within a Pack and Back to Built-In
+
+- **Switch within a pack**: Right-click the pet and choose the switch item at the top (for example "Hand Over to Bud") to swap between the partners of the current pack. If the author did not declare a handover animation, the switch completes immediately with no extra wait.
+- **Switch back to built-in any time**: Click **Switch Back to Built-In** on the Settings page, or simply pick the "Yier / Bubu" radio button at the top.
+- **Browser preview mode**: When you run `npm run dev` to preview the web page without launching the Tauri desktop app, only the built-in characters are shown, and the unavailable import button is hidden.
+
+### 3. Uninstalling and Updating Over an Existing Pack
+
+- **Safeguards**: Built-in packs cannot be uninstalled, and the external pack **currently in use** cannot be uninstalled directly (its button reads "In Use"). Switch to a built-in character or another pack first, then click **Uninstall**.
+- **Installing a newer version of the same pack**: The first release refuses by default to overwrite an installed pack with the same ID. Switch away and uninstall the old version before importing the new one.
+
+### 4. Upgrading Old Settings and Fallback on Errors
+
+- When upgrading from an older version (which only recorded "Yier / Bubu"), the app automatically keeps the existing built-in character and all settings such as window position, opacity, keyboard layout, and rest reminder.
+- If on restart the last-used external pack has been removed or its files on disk are corrupted, the app automatically falls back to the last-used built-in character and shows a notice on the Settings page. **Your other preferences and window position are not cleared**, and other correctly installed packs are unaffected.
+
+---
+
+## Part 2: For Authors: Build and Validate a `.ybpack` from Scratch
+
+The repository provides an original sample pack directory you can copy and modify directly: [examples/character-packs/sprouts-starter/](../examples/character-packs/sprouts-starter/).
+
+### 1. Directory Structure
+
+Each character pack contains **one pair (2) of characters** and allows only the following whitelisted files:
 
 ```text
 my-pack/
-├── manifest.json         # 必需：包元数据、两位成员、可选动作与交班
+├── manifest.json         # Required: pack metadata, two members, optional actions and handovers
 ├── characters/
-│   ├── a.json            # 必需：第 1 位成员的矢量模型（文件名可自定，需在 manifest.members 中声明）
-│   └── b.json            # 必需：第 2 位成员的矢量模型（文件名可自定，需在 manifest.members 中声明）
-└── LICENSE.txt           # 可选：纯文本开源/授权协议
+│   ├── a.json            # Required: vector model of member 1 (file name is up to you, but must be declared in manifest.members)
+│   └── b.json            # Required: vector model of member 2 (file name is up to you, but must be declared in manifest.members)
+└── LICENSE.txt           # Optional: plain-text open-source / license terms
 ```
 
-> 仅支持**打字、鼠标反馈、静坐、眨眼**四项基础行为即可合法运行；其余手势、菜单、待机、随机、入场、退场与交班全部按需注册，也可完全省略（零注册包同样可用）。
+> A pack is valid with only the four basic behaviors **typing, mouse feedback, sitting still, and blinking**. Gestures, menus, idle, random, entrance, exit, and handover behaviors are all registered on demand and can be omitted entirely (a pack with zero registrations works too).
 
-### 2. 坐标系与前后遮挡关系图示
+### 2. Coordinate System and Layer Occlusion Diagram
 
-作者只需在自己的本地 `viewBox` 坐标系内作画，宿主会根据 `seat` 与 `scale` 自动把坐姿基点对齐到桌面场景 `(300, 318)`，确保在 87/98/104/108 键布局与正反朝向下都不漂移：
+Authors only need to draw in their own local `viewBox` coordinate system. The host uses `seat` and `scale` to align the seated anchor point to the desk scene at `(300, 318)` automatically, so nothing drifts under the 87/98/104/108-key layouts or in either orientation:
 
 ```text
-本地坐标 (例: viewBox = [0, 0, 240, 200], scale = 2)
+Local coordinates (e.g. viewBox = [0, 0, 240, 200], scale = 2)
   (0, 0) ─────────────────────────► +X
     │        ┌───────────────┐
-    │        │  head / ear   │   z: "front"    (身体主体、头部、五官)
+    │        │  head / ear   │   z: "front"    (main body, head, facial features)
     │        │ (leftEye/right│
-    │        │  Eye 眨眼注视) │
-    │    leftShoulder   rightShoulder  ──► 自动连线手臂到键帽/鼠标 (受 maxReach 约束不断臂)
-    │        │   seat (x,y)  │   ──► 映射到标准 600×500 场景 (300, 318)
+    │        │  Eye blink/gaze)│
+    │    leftShoulder   rightShoulder  ──► arms auto-connect to keycaps/mouse (limited by maxReach so they never break)
+    │        │   seat (x,y)  │   ──► mapped to (300, 318) in the standard 600×500 scene
     ▼ +Y     └───────────────┘
 
-实际绘制遮挡顺序（从后到前）：
-  1. 转椅椅背与坐垫
-  2. 模型中 z: "behindDesk" 的图层（尾巴、下半身等）
-  3. 桌面、键盘、鼠标与按键透视投影（配色遵循 deviceTheme: "warm" | "cool"）
-  4. 模型中 z: "front" 的图层（头部、耳朵、表情、装饰）
-  5. 实时手臂与手掌（leftPawShapes / rightPawShapes）
-  6. 模型中 z: "overlay" 的图层（前景特效/装饰）
+Actual draw order (back to front):
+  1. Chair back and seat cushion
+  2. Model layers with z: "behindDesk" (tail, lower body, etc.)
+  3. Desk, keyboard, mouse, and perspective key projection (colors follow deviceTheme: "warm" | "cool")
+  4. Model layers with z: "front" (head, ears, expressions, decorations)
+  5. Live arms and paws (leftPawShapes / rightPawShapes)
+  6. Model layers with z: "overlay" (foreground effects/decorations)
 ```
 
-### 3. 快速演练：改名、改轮廓、校验与打包
+### 3. Quick Walkthrough: Rename, Reshape, Validate, and Pack
 
-在仓库根目录执行（需 Node.js ≥ 22，首次使用先执行 `npm install`）：
+Run from the repo root (requires Node.js ≥ 22; run `npm install` first if this is your first time):
 
 ```bash
-# 1. 复制官方样包到任意工作目录
+# 1. Copy the official sample pack to any working directory
 cp -r examples/character-packs/sprouts-starter ./my-clover-pack
 
-# 2. 编辑 ./my-clover-pack/manifest.json：
-#    - 修改 id（短小写 ASCII，不可用 builtin. 开头，如 "author.clover"）
-#    - 修改 name / author / members[].id / members[].name
-#    编辑 ./my-clover-pack/characters/a.json 与 b.json：
-#    - 调整 palette 颜色、layers[].shapes[].commands 轮廓路径（绝对命令 M/L/Q/C/Z）
+# 2. Edit ./my-clover-pack/manifest.json:
+#    - Change id (short lowercase ASCII, must not start with builtin., e.g. "author.clover")
+#    - Change name / author / members[].id / members[].name
+#    Edit ./my-clover-pack/characters/a.json and b.json:
+#    - Adjust palette colors and layers[].shapes[].commands outline paths (absolute commands M/L/Q/C/Z)
 
-# 3. 离线校验目录（使用与客户端完全一致的 v1 校验规则与预算上限）
+# 3. Validate the directory offline (same v1 validation rules and budget limits as the client)
 node scripts/ybpack.mjs validate ./my-clover-pack
 
-# 4. 校验并打包成 .ybpack 文件
+# 4. Validate and pack into a .ybpack file
 node scripts/ybpack.mjs pack ./my-clover-pack -o ./author.clover-1.0.0.ybpack
 
-# 5. 对生成的 .ybpack 归档再做一次完整离线校验（含 ZIP 白名单与字节上限）
+# 5. Run a full offline validation again on the generated .ybpack archive (including ZIP whitelist and byte limits)
 node scripts/ybpack.mjs validate ./author.clover-1.0.0.ybpack
 ```
 
-也可以使用 `npm run ybpack:validate -- <路径>` 与 `npm run ybpack:pack -- <目录> -o <输出.ybpack>`。
+You can also use `npm run ybpack:validate -- <path>` and `npm run ybpack:pack -- <directory> -o <output.ybpack>`.
 
-打包通过后，打开 YIERBUBU 桌面端 → **设置… → 导入 .ybpack** 即可完成导入、切换、重启恢复与卸载全流程。
+Once packing succeeds, open the YIERBUBU desktop app → **Settings… → Import .ybpack** to go through the full flow of import, switching, restart recovery, and uninstall.
 
 ---
 
-## 三、自定义互动、待机与随机行为教程
+## Part 3: Tutorial: Custom Interaction, Idle, and Random Behaviors
 
-所有动作 ID、热区 ID、图层 ID 均由作者自由命名，宿主不会按名字写死分支。图层变换属性统一为 `"<layerId>.<property>"`，支持 `x`、`y`、`rotationDeg`、`scaleX`、`scaleY`、`opacity`。
+All action IDs, hit-area IDs, and layer IDs are named freely by the author; the host does not hard-code any branches by name. Layer transform properties all take the form `"<layerId>.<property>"` and support `x`, `y`, `rotationDeg`, `scaleX`, `scaleY`, and `opacity`.
 
-### 1. 自定义指针拖动互动（示例：揪耳朵）
+### 1. Custom Pointer-Drag Interaction (Example: Tugging an Ear)
 
-第一步：在模型文件（如 `characters/a.json`）的 `hitAreas` 声明可点击/拖动热区，并绑定 `layerId` 让热区跟随图层变换：
+Step 1: In the model file (e.g. `characters/a.json`), declare a clickable/draggable hit area in `hitAreas`, and bind a `layerId` so the hit area follows the layer's transform:
 
 ```json
 "hitAreas": [
@@ -129,12 +129,12 @@ node scripts/ybpack.mjs validate ./author.clover-1.0.0.ybpack
 ]
 ```
 
-第二步：在 `manifest.json` 对应成员的 `actions` 中注册 `pointer` 触发器和参数映射：
+Step 2: In the member's `actions` in `manifest.json`, register a `pointer` trigger and the parameter bindings:
 
 ```json
 {
   "id": "tug",
-  "label": "揪耳朵",
+  "label": "Tug Ear",
   "triggers": [{ "type": "pointer", "area": "tip", "gesture": "drag" }],
   "behavior": {
     "bindings": [
@@ -146,15 +146,15 @@ node scripts/ybpack.mjs validate ./author.clover-1.0.0.ybpack
 }
 ```
 
-- `input` 支持 `drag.dx`、`drag.dy`、`drag.distance`（单位为模型本地坐标），超出 `range` 自动钳位到端点。
-- 松手、窗口失焦或切人时按 `release`（`spring` / `easeOut` / `linear`）回弹并清理状态。
+- `input` supports `drag.dx`, `drag.dy`, and `drag.distance` (in model-local coordinates); values outside `range` are clamped to the endpoints.
+- On release, window blur, or switching members, the state springs back and is cleaned up according to `release` (`spring` / `easeOut` / `linear`).
 
-### 2. 自定义待机动作（示例：静置 60 秒后晃尾巴）
+### 2. Custom Idle Action (Example: Wag the Tail After 60 Seconds of Stillness)
 
 ```json
 {
   "id": "sway",
-  "label": "晃尾巴",
+  "label": "Wag Tail",
   "triggers": [{ "type": "idle", "afterMs": 60000, "priority": 1, "loop": true }],
   "behavior": {
     "target": "tail.rotationDeg",
@@ -164,14 +164,14 @@ node scripts/ybpack.mjs validate ./author.clover-1.0.0.ybpack
 }
 ```
 
-- 玩家敲键或移动鼠标时自动打断待机循环；不需要待机动作时直接省略即可。
+- Typing or moving the mouse automatically interrupts the idle loop; if you do not need an idle action, simply omit it.
 
-### 3. 自定义随机动作（示例：定时小概率抖耳朵）
+### 3. Custom Random Action (Example: Occasionally Twitch an Ear on a Timer)
 
 ```json
 {
   "id": "flick",
-  "label": "抖耳朵",
+  "label": "Twitch Ear",
   "triggers": [
     {
       "type": "random",
@@ -188,24 +188,24 @@ node scripts/ybpack.mjs validate ./author.clover-1.0.0.ybpack
 }
 ```
 
-- 待机与随机完全独立，可只注册其中之一或同时注册多项（多轨道动作可用 `behavior.tracks` 数组）。
+- Idle and random behaviors are fully independent. You can register just one or several at once (multi-track actions can use the `behavior.tracks` array).
 
-### 4. 自定义右键菜单动作与可选交班
+### 4. Custom Right-Click Menu Actions and Optional Handover
 
-- **右键菜单动作**：在 `triggers` 中声明 `{ "type": "menu", "label": "点点头" }`。若某成员没有任何 `menu` 触发器，右键菜单会自动隐藏「互动」子菜单并收缩窗口宽度。
-- **有向交班动画**：在 `manifest.json` 顶层 `handoffs` 添加 `{ "from": "leaf", "to": "bud", "behavior": { ... } }`。未声明的方向（如 `bud -> leaf`）会瞬间完成切换。
+- **Right-click menu actions**: Declare `{ "type": "menu", "label": "Nod" }` in `triggers`. If a member has no `menu` triggers at all, the right-click menu automatically hides the "Interact" submenu and shrinks the window width.
+- **Directed handover animation**: Add `{ "from": "leaf", "to": "bud", "behavior": { ... } }` to the top-level `handoffs` in `manifest.json`. Directions that are not declared (such as `bud -> leaf`) switch instantly.
 
 ---
 
-## 四、常见校验错误排查
+## Part 4: Troubleshooting Validation Errors
 
-| 错误码 | 常见原因 | 修正办法 |
+| Error code | Common cause | Fix |
 | --- | --- | --- |
-| `ERR_RESERVED_PACK_ID` | 包 ID 以 `builtin.` 开头 | 改为作者自定义前缀，如 `yourname.pack` |
-| `ERR_ARCHIVE_ENTRY` | 包含白名单外文件（如 `.DS_Store`、PNG、子目录、符号链接） | 仅保留 `manifest.json`、`characters/*.json` 与可选 `LICENSE.txt` |
-| `ERR_INVALID_PATH_COMMAND` | 使用了 `H`/`V`/`A` 或相对命令 `m`/`l` | 首版仅支持绝对坐标命令 `M`、`L`、`Q`、`C`、`Z` |
-| `ERR_EMPTY_CONTOUR` | 路径只有 `M` / `Z` 没有实际绘制段 | 至少包含一条 `L`/`Q`/`C` 指令 |
-| `ERR_UNKNOWN_PALETTE_COLOR` | 图层引用了未在 `palette` 中定义的颜色名 | 在 `palette` 补齐 `#RGB`/`#RRGGBB`/`#RRGGBBAA` 定义 |
-| `ERR_UNKNOWN_LAYER` / `ERR_UNKNOWN_HIT_AREA` | 动作绑定了不存在的图层或热区 ID | 核对 `layers[].id` 与 `hitAreas[].id` 拼写 |
-| `ERR_UNSORTED_KEYFRAMES` | 关键帧时间戳出现负数或倒退 | 按时间从 `0` 开始单调非递减排列 |
-| `ERR_LIMIT_EXCEEDED` | 超出 4 MiB 归档 / 16 MiB 解压 / 64 KiB 清单 / 128 图层 / 20,000 路径命令上限 | 合并冗余路径段或删减多余图层 |
+| `ERR_RESERVED_PACK_ID` | Pack ID starts with `builtin.` | Use your own prefix, such as `yourname.pack` |
+| `ERR_ARCHIVE_ENTRY` | Contains files outside the whitelist (such as `.DS_Store`, PNGs, subdirectories, symlinks) | Keep only `manifest.json`, `characters/*.json`, and the optional `LICENSE.txt` |
+| `ERR_INVALID_PATH_COMMAND` | Used `H`/`V`/`A` or relative commands `m`/`l` | The first release supports only the absolute commands `M`, `L`, `Q`, `C`, `Z` |
+| `ERR_EMPTY_CONTOUR` | The path has only `M` / `Z` and no actual drawing segment | Include at least one `L`/`Q`/`C` command |
+| `ERR_UNKNOWN_PALETTE_COLOR` | A layer references a color name not defined in `palette` | Add the `#RGB`/`#RRGGBB`/`#RRGGBBAA` definition to `palette` |
+| `ERR_UNKNOWN_LAYER` / `ERR_UNKNOWN_HIT_AREA` | An action is bound to a layer or hit-area ID that does not exist | Check the spelling of `layers[].id` and `hitAreas[].id` |
+| `ERR_UNSORTED_KEYFRAMES` | Keyframe timestamps are negative or go backwards | Order them monotonically non-decreasing in time, starting from `0` |
+| `ERR_LIMIT_EXCEEDED` | Exceeds the limits of 4 MiB archive / 16 MiB extracted / 64 KiB manifest / 128 layers / 20,000 path commands | Merge redundant path segments or remove unneeded layers |

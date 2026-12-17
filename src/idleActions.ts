@@ -46,8 +46,8 @@ export const deskIdleEnterMs: Record<DeskIdleKind, number> = {
   cheekRub: cheekRubEnterMs,
   stretch: stretchEnterMs,
   whistle: whistleEnterMs,
-  makeup: 0, // 补妆按图集的帧时间推进。
-  nosePick: 0, // 抠鼻子由短待机定时器采样。
+  makeup: 0, // makeup advances by the atlas's frame times.
+  nosePick: 0, // nose picking is sampled by a short idle timer.
   sleep: sleepEnterMs,
 };
 
@@ -201,7 +201,7 @@ function phonePoseAt(elapsedMs: number): PhonePose {
 
   const loopMs = (elapsedMs - phoneEnterMs) % 3_500;
   const breath = Math.sin((elapsedMs - phoneEnterMs) * 0.0032);
-  // 每隔一小段偷偷抬眼放风，确认安全再低头继续看。
+  // Every so often sneak a glance up to check the coast is clear, then look back down and keep watching.
   const checkUp = bell(loopMs, 1_620, 1_980, 2_450);
   const swipe = bell(loopMs % 1_400, 350, 620, 920) * (1 - checkUp);
 
@@ -434,7 +434,7 @@ function teaPoseAt(elapsedMs: number): TeaPose {
     };
   }
 
-  // 还原 671.gif 节奏：微微摇头吹热气（2.15s）-> 仰杯咕嘟喝（1.7s）-> 满足吐气（1.5s）。
+  // Recreates the rhythm of 671.gif: gently shake the head and blow on the hot drink (2.15s) -> tilt the cup back and gulp (1.7s) -> breathe out contentedly (1.5s).
   const loopMs = (elapsedMs - teaEnterMs) % teaCycleMs;
   const blowBlend = plateau(loopMs, 40, 160, 1_980, 2_130);
   const swayEnv = plateau(loopMs, 80, 280, 1_850, 2_100);
@@ -555,7 +555,7 @@ function bobaPoseAt(elapsedMs: number): BobaPose {
     };
   }
 
-  // 还原 675.gif 节奏：12 帧 × 90ms = 1080ms 一轮（每 360ms 吸一口，第 3 口顶点快速眨眼）。
+  // Recreates the rhythm of 675.gif: 12 frames × 90ms = 1080ms per round (a sip every 360ms, quick blink at the peak of the 3rd sip).
   const activeMs = elapsedMs - bobaEnterMs;
   const loopMs = activeMs % bobaCycleMs;
   const suckPhase = (loopMs % 360) / 360;
@@ -715,7 +715,7 @@ export function drawPhoneAndPaws(
   const fur = furColors[character];
 
   ctx.save();
-  // 贴在键盘顶沿边框上方裁切，既让手机藏在键盘后，又不盖掉键盘后沿边框线。
+  // Clip just above the keyboard's top edge border, so the phone stays hidden behind the keyboard without covering the keyboard's back edge border line.
   clipAboveKeyboard(ctx, -0.8);
   ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
 
@@ -759,7 +759,7 @@ export function drawPhoneAndPaws(
 
   const gripX = baseX + Math.cos(rot) * (pw / 2 - 2) - Math.sin(rot) * 2.5;
   const gripY = baseY + Math.sin(rot) * (pw / 2 - 2) + Math.cos(rot) * 2.5 - pose.thumbShift * 0.55;
-  // 胳膊根锚在躯干右肩轮廓内侧并顺延到键盘后沿下方，保留外侧顺滑肩线，避免端头悬空或填色外溢。
+  // Anchor the arm root inside the right-shoulder torso outline and extend it below the keyboard's back edge, keeping the smooth outer shoulder line and avoiding dangling ends or fill spilling out.
   const liftDrop = (1 - pose.phoneLift) * 14;
   const shTopX = 160.5 + torsoDx;
   const shTopY = 161.5 + torsoDy + liftDrop;
@@ -797,7 +797,7 @@ export function drawSleepTorsoAndLeftArm(ctx: CanvasRenderingContext2D, pose: Sl
   ctx.fill(torso);
   ctx.stroke(edge);
 
-  // 原左臂连续往胸前弯曲，垫到左脸颊下，不再叠出第二套躯干。
+  // The original left arm keeps bending continuously toward the chest, tucking under the left cheek, no longer layering a second torso.
   const leftArmpit = { x: mix(86, 99, t), y: mix(171, 168, t) };
   const palm = { x: mix(79, 91, t), y: mix(183, 159, t) - Math.sin(Math.PI * t) * 2.5 };
   const shoulder = { x: mix(73, 72, t), y: mix(141, 145, t) };
@@ -845,7 +845,7 @@ export function drawRightFoldedForearm(
   ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
   ctx.translate(torsoDx, torsoDy * 0.45);
 
-  // 绕右肘支点从键盘后沿下方向胸前摆起，只画小臂，不另画第二条右肩线。
+  // Swing up toward the chest from below the keyboard's back edge around the right elbow pivot, drawing only the forearm and no second right shoulder line.
   const pivotX = 156;
   const pivotY = 165;
   ctx.translate(pivotX, pivotY + (1 - t) * 7);
@@ -1323,7 +1323,7 @@ export function drawBobaCupAndArms(
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // 浅蓝粗吸管：从杯盖中间竖直向上伸入小熊的 ω 嘴中。
+      // Light-blue thick straw: goes straight up from the middle of the cup lid into the bear's omega mouth.
       const inv = new DOMMatrix().rotate(-cupRot * 180 / Math.PI).translate(-cupX, -cupY);
       const localMouth = inv.transformPoint(mouthWorldPt);
       const strawTopX = mix(0.6, localMouth.x, pose.mouthLatch * 0.75 + 0.25);
@@ -1358,7 +1358,7 @@ export function drawBobaCupAndArms(
       ctx.save();
       ctx.clip(cupPath);
 
-      // 杯内上段空气区隐约可见吸管延伸。
+      // The air region in the upper part of the cup faintly shows the straw extending down.
       ctx.fillStyle = '#bcebfb';
       ctx.fillRect(-2.1, bodyTop, 4.2, 8);
       ctx.strokeStyle = 'rgba(72, 36, 28, 0.35)';
@@ -1370,7 +1370,7 @@ export function drawBobaCupAndArms(
       ctx.lineTo(2.1, bodyTop + 7.5);
       ctx.stroke();
 
-      // 暖奶咖色奶茶液面（随吸吮微晃）。
+      // Warm milk-coffee colored milk-tea liquid surface (sways slightly with sipping).
       const liquidY = bodyTop + 6.8 + suck * 0.9;
       const wave = pose.slosh * 0.7;
       ctx.beginPath();
@@ -1393,7 +1393,7 @@ export function drawBobaCupAndArms(
       ctx.lineWidth = 2.0;
       ctx.stroke();
 
-      // 杯底双排共 7 颗深棕珍珠，全部位于键盘后沿上方。
+      // Two rows of 7 dark-brown pearls at the bottom of the cup, all above the keyboard's back edge.
       const pearls = [
         { x: -6.0, y: bodyBot - 8.5 + pose.pearlFloat * 0.35, r: 2.5 },
         { x: 0.2, y: bodyBot - 9.0 - pose.pearlFloat * 0.45, r: 2.55 },
@@ -1413,7 +1413,7 @@ export function drawBobaCupAndArms(
         oval(ctx, pearl.x - 0.7, pearl.y - 0.7, 0.72, 0.55);
       }
 
-      // 杯壁高光。
+      // Cup wall highlight.
       ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
       fillRoundRect(ctx, -topHW + 3.2, bodyTop + 2.5, 3.2, 24, 1.6);
       ctx.restore();
@@ -1422,7 +1422,7 @@ export function drawBobaCupAndArms(
       ctx.lineWidth = 3.2;
       ctx.stroke(cupPath);
 
-      // 白色扁圆杯盖。
+      // White flat round cup lid.
       const lidW = topHW * 2 + 5.5;
       const lidH = 6.2;
       ctx.fillStyle = '#ffffff';
@@ -1432,7 +1432,7 @@ export function drawBobaCupAndArms(
       ctx.restore();
     }
 
-    // 双胖爪抱紧奶茶杯两侧。
+    // Both chubby paws hold the sides of the milk-tea cup tightly.
     const cosR = Math.cos(cupRot);
     const sinR = Math.sin(cupRot);
     const cupPt = (lx: number, ly: number) => ({
@@ -1457,7 +1457,7 @@ export function drawBobaCupAndArms(
     ctx.restore();
   }
 
-  // 含住吸管时，将 ω 小嘴描边叠在吸管顶端上方，呈现吸管插进嘴里的遮挡关系。
+  // While holding the straw, overlay the omega mouth outline above the straw's top end to show the straw going into the mouth.
   if (pose.mouthLatch >= 0.5) {
     ctx.save();
     ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
@@ -1476,11 +1476,11 @@ export function drawBobaCupAndArms(
     ctx.restore();
   }
 
-  // 头顶左右手绘「滋~ 滋~」字样，带白色外描边适配透明桌宠深浅壁纸。
+  // "Slurp~ Slurp~" hand-drawn text on the left and right above the head, with a white outline to suit light and dark wallpapers behind the transparent pet.
   if (pose.textAlpha > 0.01) {
     ctx.save();
     ctx.globalAlpha *= pose.textAlpha;
-    ctx.font = '900 32px "ZCOOL KuaiLe", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif';
+    ctx.font = '900 26px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -1498,12 +1498,12 @@ export function drawBobaCupAndArms(
       ctx.scale(pose.textScale, pose.textScale);
       ctx.lineWidth = 8.5;
       ctx.strokeStyle = '#ffffff';
-      ctx.strokeText('滋~', 0, 0);
+      ctx.strokeText('Slurp~', 0, 0);
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = ink;
       ctx.fillStyle = ink;
-      ctx.strokeText('滋~', 0, 0);
-      ctx.fillText('滋~', 0, 0);
+      ctx.strokeText('Slurp~', 0, 0);
+      ctx.fillText('Slurp~', 0, 0);
       ctx.restore();
     }
     ctx.restore();

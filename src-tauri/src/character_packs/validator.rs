@@ -2366,13 +2366,13 @@ mod tests {
         let manifest = serde_json::json!({
             "apiVersion": 1,
             "id": "example.stageg",
-            "name": "阶段G校验包",
+            "name": "Stage G Validation Pack",
             "version": "1.0.0",
             "author": "Tester",
             "members": [
                 {
                     "id": "leaf",
-                    "name": "小叶",
+                    "name": "Leaf",
                     "model": "characters/a.json",
                     "actions": [
                         {
@@ -2388,8 +2388,8 @@ mod tests {
                         },
                         {
                             "id": "sip_cup",
-                            "label": "喝口茶",
-                            "triggers": [{ "type": "menu", "label": "喝口茶" }],
+                            "label": "Have Some Tea",
+                            "triggers": [{ "type": "menu", "label": "Have Some Tea" }],
                             "behavior": {
                                 "durationMs": 1400,
                                 "tracks": [
@@ -2413,7 +2413,7 @@ mod tests {
                         }
                     ]
                 },
-                { "id": "bud", "name": "小芽", "model": "characters/b.json" }
+                { "id": "bud", "name": "Sprout", "model": "characters/b.json" }
             ],
             "handoffs": [{
                 "from": "leaf",

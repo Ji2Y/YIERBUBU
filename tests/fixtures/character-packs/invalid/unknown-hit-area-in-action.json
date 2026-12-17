@@ -2,13 +2,13 @@
   "manifest": {
     "apiVersion": 1,
     "id": "example.zero.omitted",
-    "name": "零注册省略版",
+    "name": "Zero-registration (omitted)",
     "version": "1.0.0",
     "author": "YIERBUBU Examples",
     "members": [
       {
         "id": "leaf",
-        "name": "小叶",
+        "name": "Leaf",
         "model": "characters/a.json",
         "actions": [
           {
@@ -41,7 +41,7 @@
       },
       {
         "id": "bud",
-        "name": "小芽",
+        "name": "Bud",
         "model": "characters/b.json"
       }
     ]

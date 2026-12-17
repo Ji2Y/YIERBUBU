@@ -1,43 +1,43 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>一二和布布 · 设置</title>
+    <title>Yier & Bubu · Settings</title>
   </head>
   <body>
     <main>
-      <h1>桌宠设置</h1>
+      <h1>Pet Settings</h1>
       <form id="settings">
         <fieldset id="settings-fields" disabled>
           <section id="update-section" aria-labelledby="update-title">
-            <h2 id="update-title">版本与更新</h2>
+            <h2 id="update-title">Version & Updates</h2>
             <div class="switch-row">
-              <span id="app-version">当前版本</span>
-              <button type="button" id="update-check-action">检查更新</button>
-              <span id="update-check-latest" hidden>当前已是最新版本</span>
+              <span id="app-version">Current version</span>
+              <button type="button" id="update-check-action">Check for Updates</button>
+              <span id="update-check-latest" hidden>You're up to date</span>
             </div>
             <p id="update-message" role="status" hidden></p>
             <label class="switch-row update-mode-row">
-              更新方式
+              Update mode
               <select id="update-mode">
-                <option value="manual">手动更新</option>
-                <option value="auto">自动更新</option>
+                <option value="manual">Manual</option>
+                <option value="auto">Automatic</option>
               </select>
             </label>
           </section>
           <section aria-labelledby="appearance-title">
-            <h2 id="appearance-title">外观</h2>
+            <h2 id="appearance-title">Appearance</h2>
             <fieldset class="choice-row">
-              <legend>内置角色</legend>
+              <legend>Built-in character</legend>
               <div class="choices">
-                <label><input type="radio" name="character" value="一二"><span>一二</span></label>
-                <label><input type="radio" name="character" value="布布"><span>布布</span></label>
+                <label><input type="radio" name="character" value="一二"><span>Yier</span></label>
+                <label><input type="radio" name="character" value="布布"><span>Bubu</span></label>
               </div>
             </fieldset>
             <div class="range-row">
               <div class="range-heading">
-                <label for="pet-scale">尺寸</label>
+                <label for="pet-scale">Size</label>
                 <output id="scale-value" for="pet-scale" aria-live="off">100%</output>
               </div>
               <input type="range" id="pet-scale" name="scale" min="25" max="150" step="1" value="100" aria-valuetext="100%">
@@ -45,7 +45,7 @@
             </div>
             <div class="range-row">
               <div class="range-heading">
-                <label for="pet-opacity">透明度</label>
+                <label for="pet-opacity">Opacity</label>
                 <output id="opacity-value" for="pet-opacity" aria-live="off">100%</output>
               </div>
               <input type="range" id="pet-opacity" name="opacity" min="10" max="100" step="1" value="100" aria-valuetext="100%">
@@ -53,47 +53,47 @@
             </div>
           </section>
           <section aria-labelledby="window-title">
-            <h2 id="window-title">窗口</h2>
-            <label class="switch-row">始终置顶<input type="checkbox" name="alwaysOnTop"></label>
+            <h2 id="window-title">Window</h2>
+            <label class="switch-row">Always on top<input type="checkbox" name="alwaysOnTop"></label>
             <div id="macos-over-fullscreen" hidden>
-              <label class="switch-row">在全屏应用上方显示（隐藏程序坞图标）<input type="checkbox" name="overFullscreen"></label>
+              <label class="switch-row">Show above full-screen apps (hides Dock icon)<input type="checkbox" name="overFullscreen"></label>
             </div>
-            <label class="switch-row">开机自启动<input type="checkbox" id="autostart"></label>
+            <label class="switch-row">Launch at login<input type="checkbox" id="autostart"></label>
             <div id="autostart-game-mode-row" class="sub-option" hidden>
-              <label class="switch-row">以游戏模式自启动<input type="checkbox" id="autostart-game-mode"></label>
+              <label class="switch-row">Launch in Game Mode<input type="checkbox" id="autostart-game-mode"></label>
             </div>
             <p id="autostart-status" role="status"></p>
           </section>
           <section id="game-mode" aria-labelledby="game-mode-label" hidden>
             <div class="switch-row">
-              <h2 id="game-mode-label">游戏模式</h2>
-              <button type="button" id="game-mode-action" aria-labelledby="game-mode-label game-mode-action">开启</button>
-              <span id="game-mode-active" hidden>已开启</span>
+              <h2 id="game-mode-label">Game Mode</h2>
+              <button type="button" id="game-mode-action" aria-labelledby="game-mode-label game-mode-action">Enable</button>
+              <span id="game-mode-active" hidden>Enabled</span>
             </div>
             <p id="game-mode-status" role="status"></p>
           </section>
           <section aria-labelledby="interaction-title">
-            <h2 id="interaction-title">交互</h2>
-            <label class="switch-row">按键投影<input type="checkbox" name="keyProjection"></label>
+            <h2 id="interaction-title">Interaction</h2>
+            <label class="switch-row">Key projection<input type="checkbox" name="keyProjection"></label>
             <label class="switch-row">
-              键鼠方向
+              Keyboard & mouse direction
               <select id="device-direction">
-                <option value="false">正向</option>
-                <option value="true">反向</option>
+                <option value="false">Normal</option>
+                <option value="true">Reversed</option>
               </select>
             </label>
             <label class="switch-row">
-              键盘布局
+              Keyboard layout
               <select id="keyboard-layout">
-                <option value="87">87 键</option>
-                <option value="98">98 键</option>
-                <option value="104">104 键</option>
-                <option value="108">108 键</option>
+                <option value="87">87 keys</option>
+                <option value="98">98 keys</option>
+                <option value="104">104 keys</option>
+                <option value="108">108 keys</option>
               </select>
             </label>
             <div id="macos-input" hidden>
               <div class="switch-row">
-                <span>全局键鼠同步</span>
+                <span>Global keyboard & mouse sync</span>
                 <button type="button" id="macos-input-action" aria-describedby="macos-input-status"></button>
               </div>
               <p id="macos-input-status" role="status"></p>
@@ -101,47 +101,47 @@
             <p id="linux-input-status" role="status" hidden></p>
           </section>
           <section aria-labelledby="rest-reminder-title">
-            <h2 id="rest-reminder-title">休息提醒</h2>
-            <label class="switch-row">开启休息提醒<input type="checkbox" id="rest-reminder-enabled"></label>
+            <h2 id="rest-reminder-title">Rest Reminder</h2>
+            <label class="switch-row">Enable rest reminder<input type="checkbox" id="rest-reminder-enabled"></label>
             <fieldset id="rest-reminder-options" disabled>
               <label class="switch-row">
-                提醒间隔
+                Reminder interval
                 <span class="rest-reminder-minutes">
-                  <input type="number" id="rest-reminder-minutes" min="1" max="65535" step="1" value="30" required aria-label="提醒间隔（分钟）">
-                  分钟
+                  <input type="number" id="rest-reminder-minutes" min="1" max="65535" step="1" value="30" required aria-label="Reminder interval (minutes)">
+                  minutes
                 </span>
               </label>
               <label class="switch-row">
-                触发条件
+                Trigger
                 <select id="rest-reminder-condition" aria-describedby="rest-reminder-rule">
-                  <option value="noFishing">未触发摸鱼动作</option>
-                  <option value="interval">到时间就提醒</option>
+                  <option value="noFishing">Unless slacking off</option>
+                  <option value="interval">Always at interval</option>
                 </select>
               </label>
             </fieldset>
-            <p id="rest-reminder-rule">转椅摸鱼或偷偷玩手机时，重新计时。</p>
+            <p id="rest-reminder-rule">The timer restarts when the pet spins in its chair or sneaks a look at its phone.</p>
           </section>
           <section id="character-packs-panel" aria-labelledby="character-packs-title" hidden>
             <div class="switch-row pack-toolbar">
-              <h2 id="character-packs-title">外置角色包</h2>
+              <h2 id="character-packs-title">External Character Packs</h2>
               <div class="pack-toolbar-actions">
-                <button type="button" id="switch-builtin-action" hidden>切回内置</button>
-                <button type="button" id="import-pack-action">导入 .ybpack</button>
+                <button type="button" id="switch-builtin-action" hidden>Switch to Built-in</button>
+                <button type="button" id="import-pack-action">Import .ybpack</button>
               </div>
             </div>
             <p id="pack-status" role="status" aria-live="polite" hidden></p>
-            <ul id="character-pack-list" class="pack-list" aria-label="已安装的角色包"></ul>
+            <ul id="character-pack-list" class="pack-list" aria-label="Installed character packs"></ul>
           </section>
         </fieldset>
         <p role="status" id="settings-status" hidden></p>
       </form>
       <dialog id="game-mode-dialog" aria-labelledby="game-mode-title" aria-describedby="game-mode-description">
         <form method="dialog">
-          <h2 id="game-mode-title">是否重启 YIERBUBU 进入游戏模式？</h2>
-          <p id="game-mode-description">重启后，YIERBUBU 将以管理员身份运行。</p>
+          <h2 id="game-mode-title">Restart YIERBUBU to enter Game Mode?</h2>
+          <p id="game-mode-description">After restarting, YIERBUBU will run as administrator.</p>
           <div class="dialog-actions">
-            <button value="cancel" autofocus>取消</button>
-            <button value="restart">重启</button>
+            <button value="cancel" autofocus>Cancel</button>
+            <button value="restart">Restart</button>
           </div>
         </form>
       </dialog>

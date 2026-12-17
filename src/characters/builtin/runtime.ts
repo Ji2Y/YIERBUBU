@@ -46,8 +46,8 @@ function headHitAreaToRegions(area: HeadHitArea | null | undefined): readonly Hi
 export function createBuiltinPackRuntime(): PackRuntime {
   const instanceId = allocateRuntimeInstanceId();
   const members: readonly [MemberInfo, MemberInfo] = [
-    { id: BUILTIN_MEMBER_YIER, name: '一二', actions: BUILTIN_YIER_ACTIONS },
-    { id: BUILTIN_MEMBER_BUBU, name: '布布', actions: BUILTIN_BUBU_ACTIONS },
+    { id: BUILTIN_MEMBER_YIER, name: 'Yier', actions: BUILTIN_YIER_ACTIONS },
+    { id: BUILTIN_MEMBER_BUBU, name: 'Bubu', actions: BUILTIN_BUBU_ACTIONS },
   ];
 
   function deviceThemeFor(memberId: string): DeviceTheme {

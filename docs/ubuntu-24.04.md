@@ -1,32 +1,32 @@
-# Ubuntu 22.04 / 24.04 构建与安装
+# Ubuntu 22.04 / 24.04 Build and Install
 
-本移植以 Ubuntu 22.04 / 24.04 amd64 + GNOME 的 **Ubuntu on Xorg（X11）** 会话为目标，使用 Tauri 2 / WebKitGTK 4.1。发布包在 **Ubuntu 22.04** 上构建，以降低系统库版本要求，并配置了在两个版本上的安装和动态库检查。Linux 后端、打包配置和构建测试已加入，尚需 Linux CI 和 Ubuntu 实机验收。本文保留原文件名，供既有链接继续使用；22.04 的注意事项也见 [Ubuntu 22.04 说明](ubuntu-22.04.md)。
+This port targets Ubuntu 22.04 / 24.04 amd64 with GNOME in an **Ubuntu on Xorg (X11)** session, using Tauri 2 / WebKitGTK 4.1. Release packages are built on **Ubuntu 22.04** to keep system library requirements low, with install and dynamic library checks configured on both versions. The Linux backend, packaging configuration, and build tests are in place, but Linux CI and real-hardware acceptance on Ubuntu are still pending. This file keeps its original name so existing links continue to work; 22.04 notes are also in the [Ubuntu 22.04 notes](ubuntu-22.04.md).
 
-Windows 安装程序不能在 Ubuntu 上运行；请在 Ubuntu 中重新构建，或使用 Ubuntu 构建工作流产生的 `.deb`。
+The Windows installer does not run on Ubuntu. Rebuild on Ubuntu, or use the `.deb` produced by the Ubuntu build workflow.
 
-## 桌面会话
+## Desktop Session
 
-在终端检查：
+Check in a terminal:
 
 ```bash
 echo "$XDG_SESSION_TYPE"
 ```
 
-为使用全局键鼠同步，请注销，在登录界面选择用户名后，点击齿轮并选择 **Ubuntu on Xorg**，再输入密码登录。重新检查应输出 `x11`。如果登录界面没有该选项，请确认系统安装了 Ubuntu 的 Xorg 会话。
+To use global keyboard & mouse sync, log out, select your username on the login screen, click the gear icon and choose **Ubuntu on Xorg**, then enter your password. Checking again should print `x11`. If the option is missing on the login screen, make sure the Ubuntu Xorg session is installed.
 
-| 功能 | X11 目标行为 | Wayland 限制 |
+| Feature | Expected behavior on X11 | Wayland limitation |
 | --- | --- | --- |
-| 双角色、待机动画、揉头、设置 | 可用 | 窗口内交互可用，需实机验证渲染 |
-| 在其他应用输入时同步键鼠 | XInput 2.1 原始事件监听 | 本移植未实现；只响应桌宠窗口内输入 |
-| 拖动、置顶、位置记忆、鼠标穿透 | 由 X11 窗口管理器处理，需实机验收 | 由合成器控制，可能不支持 |
-| 右键菜单 | GTK 原生菜单 | GTK 原生菜单，需实机验收 |
-| 系统托盘 | 需要 AppIndicator 支持 | 同样需要 AppIndicator 支持 |
+| Two characters, idle animations, head rubbing, Settings | Works | In-window interaction works; rendering needs verification on real hardware |
+| Keyboard & mouse sync while typing in other apps | XInput 2.1 raw event listening | Not implemented in this port; only input inside the pet window is handled |
+| Dragging, always on top, position memory, click-through | Handled by the X11 window manager; needs real-hardware acceptance | Controlled by the compositor; may be unsupported |
+| Right-click menu | Native GTK menu | Native GTK menu; needs real-hardware acceptance |
+| System tray | Requires AppIndicator support | Also requires AppIndicator support |
 
-仅设置 `GDK_BACKEND=x11` 并不能让 Wayland 会话获得全局输入能力。程序会识别 Wayland 会话，并在设置中说明限制；不会申请 root 或读取 `/dev/input`。
+Setting only `GDK_BACKEND=x11` does not give a Wayland session global input capability. The app detects Wayland sessions and explains the limitation in Settings; it does not request root or read `/dev/input`.
 
-## 安装构建依赖
+## Install Build Dependencies
 
-以下命令适用于 Ubuntu 22.04 / 24.04。先启用 Universe 软件源并更新索引，再安装构建依赖：
+The following commands apply to Ubuntu 22.04 / 24.04. First enable the Universe repository and refresh the package index, then install the build dependencies:
 
 ```bash
 sudo apt update
@@ -38,20 +38,20 @@ sudo apt install -y build-essential pkg-config curl wget file \
   libayatana-appindicator3-dev librsvg2-dev libx11-dev libxi-dev
 ```
 
-依赖清单依据 [Tauri Linux 前置环境](https://v2.tauri.app/start/prerequisites/#linux)，增加了 X11 输入后端所需组件。
+The dependency list follows the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux), plus the components needed by the X11 input backend.
 
-Ubuntu 22.04 的 [jammy-updates 软件源提供 `libwebkit2gtk-4.1-dev`](https://packages.ubuntu.com/jammy-updates/libwebkit2gtk-4.1-dev)。若提示无法定位软件包，确认启用了本发行版的 Universe、updates 和 security 软件源后，重新执行 `sudo apt update`。请使用 WebKitGTK **4.1**，不要替换成 4.0，也不要混入其他 Ubuntu 版本的软件源。
+On Ubuntu 22.04, [the jammy-updates repository provides `libwebkit2gtk-4.1-dev`](https://packages.ubuntu.com/jammy-updates/libwebkit2gtk-4.1-dev). If apt cannot locate the package, make sure the Universe, updates, and security repositories for your release are enabled, then run `sudo apt update` again. Use WebKitGTK **4.1**; do not substitute 4.0 or mix in repositories from other Ubuntu releases.
 
-安装 Node.js 22 和 npm（可从 [Node.js 官网](https://nodejs.org/en/download) 获取），确认：
+Install Node.js 22 and npm (available from the [Node.js website](https://nodejs.org/en/download)), then verify:
 
 ```bash
 node --version
 npm --version
 ```
 
-Ubuntu 22.04 默认软件源的 Node.js 版本可能较旧，请确认实际使用的是 Node.js 22；不要直接沿用旧的系统 Node.js 来构建。
+The Node.js version in Ubuntu 22.04's default repositories may be old. Make sure you are actually using Node.js 22; do not build with the old system Node.js.
 
-安装 Rust stable：
+Install Rust stable:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
@@ -60,11 +60,11 @@ rustc --version
 cargo --version
 ```
 
-如已安装 Rust，使用 `rustup update stable` 更新工具链。首次安装和构建需要联网下载依赖。
+If Rust is already installed, update the toolchain with `rustup update stable`. The first install and build need network access to download dependencies.
 
-## 从源码运行
+## Run from Source
 
-将修改后的整个项目复制到 Ubuntu，例如 `~/Projects/YIERBUBU`；无需复制 Windows 的 `node_modules`、`dist`、`.npm-cache` 和 `src-tauri/target`。在 Ubuntu 中重新安装依赖：
+Copy the whole modified project to Ubuntu, for example to `~/Projects/YIERBUBU`; there is no need to copy the Windows `node_modules`, `dist`, `.npm-cache`, or `src-tauri/target`. Reinstall dependencies on Ubuntu:
 
 ```bash
 cd ~/Projects/YIERBUBU
@@ -73,13 +73,13 @@ npm run build
 npm run tauri:dev
 ```
 
-这里的目录仅为示例，按实际位置调整。退出桌宠可用右键菜单或托盘菜单。只执行 `npm run dev` 是浏览器预览，不具备桌面后台输入能力。
+The directory here is only an example; adjust it to your actual location. Quit the pet from the right-click menu or the tray menu. Running only `npm run dev` gives a browser preview, which has no desktop background input capability.
 
-## 生成并安装 .deb
+## Build and Install the .deb
 
-需要同时兼容 22.04 / 24.04 时，请在 **Ubuntu 22.04** 上构建，再将生成的 `.deb` 安装到目标系统。在 24.04 上构建只适合用于 24.04，不应将该产物视为 22.04 兼容包。
+If you need compatibility with both 22.04 and 24.04, build on **Ubuntu 22.04**, then install the resulting `.deb` on the target system. A build made on 24.04 is only suitable for 24.04 and should not be treated as a 22.04-compatible package.
 
-如复用了曾在 24.04 上编译过的工作目录，请先执行 `cargo clean --manifest-path src-tauri/Cargo.toml` 清除旧的原生产物，再在 22.04 上构建。CI 的 Rust 缓存也按 22.04 基线隔离，避免恢复先前在较新系统编译的依赖。
+If you reuse a working directory previously compiled on 24.04, first run `cargo clean --manifest-path src-tauri/Cargo.toml` to remove old native artifacts, then build on 22.04. The CI Rust cache is also isolated by the 22.04 baseline to avoid restoring dependencies compiled on a newer system.
 
 ```bash
 npm run tauri:build -- --bundles deb -- --locked
@@ -87,45 +87,45 @@ ls src-tauri/target/release/bundle/deb/
 sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ```
 
-应生成 `YIERBUBU_0.1.0_amd64.deb`（实际名称以目录内容为准）。如有多个旧版包，只选择本次生成的那个文件安装。使用 `apt install ./包名.deb` 可同时解析运行时依赖。
+This should produce `YIERBUBU_0.1.0_amd64.deb` (the actual name depends on the directory contents). If there are several older packages, install only the one produced by this build. Using `apt install ./package-name.deb` also resolves runtime dependencies.
 
-安装后从应用列表打开 **YIERBUBU**，或在终端执行：
+After installing, open **YIERBUBU** from the app list, or run this in a terminal:
 
 ```bash
 yierbubu
 ```
 
-本地构建的程序也可直接运行：
+A locally built binary can also be run directly:
 
 ```bash
 ./src-tauri/target/release/yierbubu
 ```
 
-运行程序无需 `sudo`。偏好设置保存在 `${XDG_CONFIG_HOME:-$HOME/.config}/local.yierbubu.app/desktop.json`。开机自启动使用桌面会话的 XDG autostart 机制。
+Running the app does not require `sudo`. Preferences are stored in `${XDG_CONFIG_HOME:-$HOME/.config}/local.yierbubu.app/desktop.json`. Launch at login uses the desktop session's XDG autostart mechanism.
 
-CI 构建产物以 Ubuntu 22.04 为最低系统基线，不面向 20.04 等更旧版本。根据 [Tauri 的 Debian 打包说明](https://v2.tauri.app/distribute/debian/#limitations)，在最低目标系统上构建可避免引入较新系统的 glibc 要求；跨版本运行仍需安装依赖并验证，不能仅通过修改包名或声明依赖来获得兼容性。
+CI build artifacts use Ubuntu 22.04 as the minimum system baseline and do not target older releases such as 20.04. According to [Tauri's Debian packaging notes](https://v2.tauri.app/distribute/debian/#limitations), building on the minimum target system avoids glibc requirements from newer systems; running across versions still requires installing dependencies and verifying, and compatibility cannot be obtained just by renaming the package or declaring dependencies.
 
-## 托盘和恢复操作
+## Tray and Recovery
 
-Ubuntu GNOME 需要启用 AppIndicator 扩展才能显示托盘。如果托盘缺失，可安装：
+Ubuntu GNOME needs the AppIndicator extension enabled to show the tray. If the tray is missing, install:
 
 ```bash
 sudo apt install gnome-shell-extension-appindicator
 ```
 
-随后注销并重新登录，在系统扩展管理界面确认 AppIndicator 已启用。
+Then log out and back in, and confirm in the system extension manager that AppIndicator is enabled.
 
-隐藏桌宠或开启鼠标穿透后，可以通过托盘恢复。托盘不可见时，再次从应用列表启动 YIERBUBU 或执行 `yierbubu`；单实例处理会显示已有桌宠并关闭鼠标穿透。
+After hiding the pet or turning on click-through, you can restore it from the tray. If the tray is not visible, launch YIERBUBU again from the app list or run `yierbubu`; the single-instance handler shows the existing pet and turns off click-through.
 
-## 验证与自动构建
+## Verification and Automated Builds
 
-运行输入解码和会话识别测试：
+Run the input decoding and session detection tests:
 
 ```bash
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-在隔离的 X11 服务器中测试按键订阅，无需向真实桌面注入按键：
+Test key subscription in an isolated X11 server, without injecting keys into the real desktop:
 
 ```bash
 sudo apt install -y xvfb xauth xdotool
@@ -133,23 +133,23 @@ xvfb-run -a cargo test --locked --manifest-path src-tauri/Cargo.toml \
   receives_raw_keys_on_x11 -- --ignored
 ```
 
-`.github/workflows/linux.yml` 的流程为：
+The flow in `.github/workflows/linux.yml` is:
 
-1. 在 Ubuntu 22.04 amd64 上运行前端检查、Rust 测试和 Xvfb 输入测试，并构建 `.deb`。
-2. 将同一个包分别安装到 Ubuntu 22.04 / 24.04，校验 SHA256 和可执行文件的动态库依赖。
-3. 两个版本的检查都通过后，`v*` 标签构建才将安装包和校验文件附加到 GitHub Release。
+1. On Ubuntu 22.04 amd64, run frontend checks, Rust tests, and the Xvfb input test, then build the `.deb`.
+2. Install the same package on Ubuntu 22.04 and 24.04 separately, and verify the SHA256 and the executable's dynamic library dependencies.
+3. Only after the checks on both versions pass does a `v*` tag build attach the installer and checksum files to the GitHub Release.
 
-Actions 构建产物名为 `yierbubu-ubuntu-22.04-amd64-deb`，其中 22.04 表示构建基线。安装和动态库检查不等于桌面交互验收；仍需在两个版本上验证以下行为。工作流写入仓库后需实际触发运行，不能视为已经构建通过。
+The Actions build artifact is named `yierbubu-ubuntu-22.04-amd64-deb`, where 22.04 denotes the build baseline. Install and dynamic library checks are not the same as desktop interaction acceptance; the following behaviors still need to be verified on both versions. After the workflow is committed to the repository it must actually be triggered; it cannot be considered a passing build until then.
 
-首次在 Ubuntu 实机运行时，请确认：
+When running on real Ubuntu hardware for the first time, confirm that:
 
-1. 背景透明、角色动画正常，拖动和缩放后仍位于可见屏幕内。
-2. 在文本编辑器输入时，字母、左右修饰键及松键动作正确；移动鼠标、点击、滚动能唤醒桌宠。
-3. 打开设置、暂停或隐藏桌宠时停止响应；关闭设置、恢复或显示后重新响应，无按键卡住。
-4. 右键菜单的交班、隐藏、暂停、穿透、退出，以及托盘的隐藏、暂停、穿透、重置、退出动作每次只执行一次。
-5. 隐藏或穿透后再次启动程序，可以恢复显示和点击；重启后偏好与位置保留。
-6. 关闭应用后再启动、注销后自启动，以及从 Wayland 登录时的状态说明符合预期。
+1. The background is transparent and character animations work, and the pet stays within the visible screen after dragging and scaling.
+2. When typing in a text editor, letters, left/right modifier keys, and key releases are handled correctly; moving the mouse, clicking, and scrolling wake the pet.
+3. The pet stops responding while Settings is open or when it is paused or hidden, and responds again after closing Settings, resuming, or showing it, with no stuck keys.
+4. The right-click menu actions (shift handover, hide, pause, click-through, quit) and the tray actions (hide, pause, click-through, reset, quit) each run exactly once.
+5. After hiding or enabling click-through, launching the app again restores visibility and clicks; preferences and position persist after a restart.
+6. Relaunching after closing the app, autostart after logging out, and the status message when logging in from Wayland all behave as expected.
 
-基于原始 Linux 移植的测试包已在 Ubuntu 24.04 amd64、GNOME Xorg、RTX 6000 Ada 和 NVIDIA 专有驱动上验证低于 100% 的缩放，以及开启和关闭按键投影时的动画呈现。整合当前主分支后仍需进行实机复测，Ubuntu 22.04 的安装和桌面行为也需单独验证。
+A test package based on the original Linux port has been verified on Ubuntu 24.04 amd64, GNOME Xorg, an RTX 6000 Ada, and the proprietary NVIDIA driver for scaling below 100% and for animation rendering with key projection on and off. After merging the current main branch, real-hardware retesting is still needed, and Ubuntu 22.04 install and desktop behavior must be verified separately.
 
-Xorg 上透明窗口的画面由 GTK/Cairo 呈现，桌宠和按键投影共用同一帧。投影复用原有键帽和角色配色，光柱和淡出由 Canvas 绘制。
+On Xorg, the transparent window is rendered by GTK/Cairo, and the pet and key projection share the same frame. The projection reuses the existing keycap and character colors, and the light beam and fade-out are drawn on Canvas.

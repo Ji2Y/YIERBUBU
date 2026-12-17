@@ -1,18 +1,18 @@
 {
   "apiVersion": 1,
   "id": "example.sprouts.variant",
-  "name": "秋叶变体",
+  "name": "Autumn Variant",
   "version": "1.0.0",
   "author": "YIERBUBU Examples",
   "members": [
     {
       "id": "autumn_leaf",
-      "name": "秋叶",
+      "name": "Autumn Leaf",
       "model": "characters/a.json",
       "actions": [
         {
           "id": "pull_tail",
-          "label": "拉尾巴",
+          "label": "Pull tail",
           "triggers": [
             {
               "type": "pointer",
@@ -55,7 +55,7 @@
         },
         {
           "id": "wiggle_sprout",
-          "label": "晃嫩芽",
+          "label": "Sway sprout",
           "triggers": [
             {
               "type": "idle",
@@ -89,7 +89,7 @@
         },
         {
           "id": "twinkle_ear",
-          "label": "颤耳尖",
+          "label": "Quiver ear tip",
           "triggers": [
             {
               "type": "random",
@@ -121,7 +121,7 @@
     },
     {
       "id": "winter_bud",
-      "name": "冬芽",
+      "name": "Winter Bud",
       "model": "characters/b.json"
     }
   ]

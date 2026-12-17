@@ -21,18 +21,18 @@ function formatBytes(bytes: number): string {
 function render(state: UpdatePromptState): void {
   versionEl.textContent = `${formatVersion(state.currentVersion)} → ${formatVersion(state.version)}`;
   const notes = state.notes.trim();
-  notesEl.textContent = notes.length > 0 ? notes : '本次更新包含功能优化与问题修复。';
+  notesEl.textContent = notes.length > 0 ? notes : 'This update includes improvements and bug fixes.';
 
   const busy = state.phase === 'downloading' || state.phase === 'installing';
   ignoreVersionBtn.hidden = !state.allowIgnoreVersion;
   ignoreVersionBtn.disabled = busy;
   ignoreBtn.disabled = busy;
   updateBtn.disabled = busy;
-  updateBtn.textContent = state.phase === 'error' ? '重试更新' : '更新';
+  updateBtn.textContent = state.phase === 'error' ? 'Retry Update' : 'Update';
 
   if (state.phase === 'downloading') {
     progressBox.hidden = false;
-    progressLabel.textContent = '正在下载更新…';
+    progressLabel.textContent = 'Downloading update…';
     if (state.total && state.total > 0) {
       const ratio = Math.min(100, Math.round((state.downloaded / state.total) * 100));
       progressBar.max = 100;
@@ -44,8 +44,8 @@ function render(state: UpdatePromptState): void {
     }
   } else if (state.phase === 'installing') {
     progressBox.hidden = false;
-    progressLabel.textContent = '正在校验并安装更新…';
-    progressDetail.textContent = '即将自动重启';
+    progressLabel.textContent = 'Verifying and installing update…';
+    progressDetail.textContent = 'Restarting automatically soon';
     progressBar.max = 100;
     progressBar.value = 100;
   } else {
@@ -64,7 +64,7 @@ function render(state: UpdatePromptState): void {
 
 async function init(): Promise<void> {
   if (!tauri) {
-    errorEl.textContent = '请从桌宠打开更新窗口。';
+    errorEl.textContent = 'Open the update window from the pet.';
     errorEl.hidden = false;
     ignoreBtn.disabled = true;
     updateBtn.disabled = true;
@@ -87,7 +87,7 @@ async function init(): Promise<void> {
     }
   } catch (error) {
     console.error('failed to load update state', error);
-    errorEl.textContent = '读取更新信息失败，请关闭后重试。';
+    errorEl.textContent = 'Failed to read update info. Close this window and try again.';
     errorEl.hidden = false;
   }
 }

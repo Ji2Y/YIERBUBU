@@ -16,11 +16,11 @@ const powderPink = '#f4c9c6';
 
 const head = new Path2D('M 164 218 C 156 160 176 116 195 103 C 183 60 225 42 248 80 C 291 64 353 64 387 80 C 422 42 459 72 445 108 C 477 146 479 212 465 254 C 455 295 417 316 308 318 C 219 319 166 305 163 266 C 162 250 167 234 164 218 Z');
 
-// 将 bearScene (240x200) 坐标系映射到补妆局部坐标系 (390x366)，与待机态零跳变对齐。
+// Map the bearScene (240x200) coordinate system to the makeup-local system (390x366), aligned with the idle state with zero jump.
 const bearToTile = new DOMMatrix().translate(-left, -top).multiply(bearToScene);
 const tileToBear = bearToTile.inverse();
 
-// 键盘后沿在 tile 坐标系下的裁切线（与 drawUtils.clipAboveKeyboard 一致，留 4px 余量自然藏入键帽后）。
+// Clip line at the keyboard's back edge in tile coordinates (matches drawUtils.clipAboveKeyboard, with 4px margin so it tucks naturally behind the keycaps).
 function clipAboveDeskInTile(ctx: CanvasRenderingContext2D): void {
   const yAt = (x: number) => 296 + (x - 205) * 0.047;
   ctx.beginPath();
@@ -36,7 +36,7 @@ function buildIdleLeftPawPath(tuck: number): { edge: Path2D; fill: Path2D } {
   const k = clamp(tuck);
   const angle = -1.05;
   const r = mix(11.5, 7.5, k);
-  // 从待机左爪位置平滑向内、向下收入左躯干边缘与键盘后方，k=1 时完全藏入体内无跳变
+  // Smoothly bring the idle left paw inward and down behind the keyboard and into the left torso edge; at k=1 it is fully hidden in the body with no jump
   const shX = mix(73, 85, k);
   const shY = mix(141, 144, k);
   const ocX = mix(61, 83, k);
@@ -71,24 +71,24 @@ type CloudKind =
   | 'leftHit1' | 'leftDrift1' | 'leftHit2' | 'leftDrift2' | 'leftHit3' | 'leftDrift3';
 
 interface FrameSpec {
-  // 0 = 完全待机躯干（与 bearScene 一致），1 = 补妆抬手躯干
+  // 0 = full idle torso (same as bearScene), 1 = makeup torso with raised hand
   torsoOpen: number;
-  // 待机态左右休眠爪向下探入桌后取物的进度（0 = 正常停放，1 = 完全收回桌后）
+  // Progress of the idle left/right resting paws reaching down behind the desk for props (0 = parked normally, 1 = fully tucked behind the desk)
   idleLeftDip: number;
   idleRightRest: number;
-  // 头部变换以两耳中点 (184, 38.4) 为枢轴
+  // Head transform pivots on the midpoint of the two ears (184, 38.4)
   hx: number;
   hy: number;
   hDeg: number;
   hSx: number;
   hSy: number;
   earSpread: number;
-  // 五官在头内局部偏移与嘴型收紧比例
+  // Local offset of facial features within the head and the mouth tightening ratio
   faceDx: number;
   faceDy: number;
   tightMouth: number;
   eyeMode: EyeMode;
-  // 粉红圆镜 + 手柄 + 左爪
+  // Pink round mirror + handle + left paw
   mirrorVisible: boolean;
   mirrorClipDesk: boolean;
   lidX: number;
@@ -103,7 +103,7 @@ interface FrameSpec {
   leftPawRy: number;
   leftPawDeg: number;
   showLeftArm: boolean;
-  // 粉扑 + 薄荷绿丝带 + 右爪
+  // Powder puff + mint-green ribbon + right paw
   puffMode: PuffMode;
   puffClipDesk: boolean;
   puffX: number;
@@ -161,7 +161,7 @@ function mixSpec(a: FrameSpec, b: FrameSpec, t: number): FrameSpec {
   };
 }
 
-// 补妆核心 29 帧（tile 33..61）：蘸粉、举扑半闭眼、左右脸拍打与收手起势。
+// 29 core makeup frames (tile 33..61): dip in powder, raise the puff with half-closed eyes, pat left and right cheeks, and wind up to retract the hand.
 function coreSpec(tile: number): FrameSpec {
   const baseDab: FrameSpec = {
     torsoOpen: 1,
@@ -208,7 +208,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // t41：竖起翻转粉扑 + 半闭眼（- w -）
+  // t41: puff held up and flipped + half-closed eyes (- w -)
   if (tile === 41) {
     return {
       ...baseDab,
@@ -223,7 +223,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // 右脸拍打基准（t42..t48）
+  // Right-cheek patting baseline (t42..t48)
   const rightBase: FrameSpec = {
     ...baseDab,
     hx: 34.0, hy: -2.0, hDeg: 4.05, hSx: 1.002, hSy: 0.962, earSpread: 5.8,
@@ -292,7 +292,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // 左脸拍打基准（t49..t56）：头微左倾，五官右转露左颊
+  // Left-cheek patting baseline (t49..t56): head tilts slightly left, features turn right to reveal the left cheek
   const leftBase: FrameSpec = {
     ...baseDab,
     hx: 17.5, hy: -4.2, hDeg: -1.9, hSx: 0.978, hSy: 0.965, earSpread: 0.6,
@@ -343,7 +343,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // t57：收尾半闭眼（- w -）
+  // t57: closing half-closed eyes (- w -)
   if (tile === 57) {
     return {
       ...leftBase,
@@ -357,7 +357,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // t58：睁回圆眼，粉扑折叠收回过渡
+  // t58: eyes open round again, puff folds and tucks away in transition
   if (tile === 58) {
     return {
       ...baseDab,
@@ -372,7 +372,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // t59 / t60：回正至与原图对齐的待收姿态
+  // t59 / t60: settle back to the ready pose aligned with the original art
   if (tile === 59 || tile === 60) {
     return {
       ...baseDab,
@@ -381,7 +381,7 @@ function coreSpec(tile: number): FrameSpec {
     };
   }
 
-  // t61：与原图对齐的收手起势（t62 起顺滑放回）
+  // t61: hand-retract wind-up aligned with the original art (smoothly put away from t62)
   return {
     ...baseDab,
     faceDx: -4.0, faceDy: 3.5,
@@ -391,7 +391,7 @@ function coreSpec(tile: number): FrameSpec {
   };
 }
 
-// 自然进场（tile 0..32）：低头探手收起双休眠爪，再分拍弧线托起粉红圆镜与粉扑。
+// Natural entrance (tile 0..32): lower the head and reach in, tuck away both resting paws, then lift the pink round mirror and powder puff in separate beats along arcs.
 function enterSpec(progress: number): FrameSpec {
   const p = clamp(progress);
   const ready = coreSpec(34);
@@ -464,13 +464,13 @@ function enterSpec(progress: number): FrameSpec {
   };
 }
 
-// 退场放回缓动：起手平滑接续，中段顺滑下落，落入键盘后轻柔减速。
+// Exit put-away easing: smooth hand-off at the start, smooth descent in the middle, gentle deceleration as it lands behind the keyboard.
 function softDrop(t: number): number {
   const u = clamp(t);
   return 0.32 * (1 - (1 - u) * (1 - u)) + 0.68 * smoothStep(u);
 }
 
-// 顺滑退场（tile 62..96）：右手先收粉扑、左手紧随收镜入键盘后，双休眠爪回位至待机态。
+// Smooth exit (tile 62..96): right hand puts away the puff first, left hand follows with the mirror behind the keyboard, and both resting paws return to the idle state.
 function returnSpec(progress: number): FrameSpec {
   const r = clamp(progress);
   const ready = coreSpec(61);
@@ -561,23 +561,23 @@ function applyHeadTransform(ctx: CanvasRenderingContext2D, spec: FrameSpec): voi
   ctx.transform(bearToTile.a, bearToTile.b, bearToTile.c, bearToTile.d, bearToTile.e, bearToTile.f);
 }
 
-// 连续参数化躯干 + 严密贴合下巴并裁在躯干内的领结：
-// 1. 左侧身轮廓始终从颈下连续画到底部，避免待机左爪下探时左侧躯干缺一块；
-// 2. 右侧身全程采用统一 3 段三次贝塞尔连续插值（无 if 分支切换），彻底消除起手闪烁；
-// 3. 领结采用与头部一致的 applyHeadTransform 并裁切在躯干剪影内（零白缝 + 零悬空黑带）。
+// Continuous parametric torso + a bow tie that hugs the chin tightly and is clipped inside the torso:
+// 1. The left torso outline is always drawn continuously from under the neck to the bottom, so no chunk is missing on the left when the idle left paw reaches down;
+// 2. The right torso uses a single continuous interpolation of 3 cubic Bezier segments throughout (no if-branch switching), fully eliminating flicker at the start of the motion;
+// 3. The bow tie uses the same applyHeadTransform as the head and is clipped to the torso silhouette (no white seams, no dangling black bands).
 function drawTorsoAndCollar(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   const rest = clamp(spec.idleRightRest);
   const open = clamp(spec.torsoOpen);
   const shiftBearX = (spec.hx * 0.14) / 2;
 
-  // 左侧身：t00 待机左爪在前方，但躯干左侧轮廓本身始终从肩颈 (85, 143) 连续延伸到底部 (80, 201)
+  // Left side: at t00 the idle left paw is in front, but the left torso outline always runs continuously from the shoulder/neck (85, 143) to the bottom (80, 201)
   const lTopX = mix(85, 85.5 + shiftBearX, open);
   const lTopY = 143;
   const lBotX = mix(80, 78.5 + shiftBearX, open);
   const lBotY = mix(201, 197, open);
   const rBotX = mix(148, 183 + shiftBearX, open);
 
-  // 目标平滑展开右侧身（3 等分三次贝塞尔，与 bearScene 3 段待机右爪逐控制点线性融合，零拓扑跳变）
+  // Smoothly expand the right side toward the target (3 equal cubic Bezier segments, linearly blended control point by control point with bearScene's 3-segment idle right paw, no topology jump)
   const rShX = mix(157, 168.5 + shiftBearX, open);
   const rShY = mix(145, 142, open);
   const s1x = mix(153, 181.5 + shiftBearX, open);
@@ -585,7 +585,7 @@ function drawTorsoAndCollar(ctx: CanvasRenderingContext2D, spec: FrameSpec): voi
   const s2x = mix(158, 176.5 + shiftBearX, open);
   const s2y = mix(164, 160, open);
 
-  // 待机蜷起右爪（rest=1 时精确等于 bearScene.ts 原始 3 段曲线）
+  // Curled idle right paw (at rest=1 it exactly equals the original 3-segment curve in bearScene.ts)
   const edgeBear = new Path2D();
   edgeBear.moveTo(lTopX, lTopY);
   edgeBear.bezierCurveTo(
@@ -626,7 +626,7 @@ function drawTorsoAndCollar(ctx: CanvasRenderingContext2D, spec: FrameSpec): voi
   ctx.strokeStyle = ink;
   ctx.lineWidth = mix(outlineWidth, strokeW / 2, open);
 
-  // 1. 先绘制连续躯干与待机左爪（与 bearScene.ts 保持一致：左爪在领结之下，避免回收左爪时切掉领结左翼）
+  // 1. Draw the continuous torso and idle left paw first (consistent with bearScene.ts: the left paw sits beneath the bow tie so retracting it does not cut off the left wing of the bow tie)
   ctx.fill(fillBear);
   ctx.stroke(edgeBear);
 
@@ -635,7 +635,7 @@ function drawTorsoAndCollar(ctx: CanvasRenderingContext2D, spec: FrameSpec): voi
     ctx.stroke(idleLeftPaw.edge);
   }
 
-  // 2. 领结严格裁切在躯干（含待机左爪）剪影内，且随头部下巴同步变换（零白缝 + 零悬空黑带 + 零被左爪截断）
+  // 2. The bow tie is strictly clipped inside the torso silhouette (including the idle left paw) and transforms with the head's chin (no white seams, no dangling black bands, no cutting by the left paw)
   ctx.save();
   const collarClip = new Path2D();
   collarClip.addPath(fillBear);
@@ -722,7 +722,7 @@ function drawHead(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.restore();
 }
 
-// 复用 idleActions 风格胖熊弧形小臂，全不透明从键盘后方自然托起道具（无空中半透明淡出）。
+// Reuse the chubby-bear curved forearm style from idleActions: fully opaque, naturally lifting props from behind the keyboard (no semi-transparent fade in mid-air).
 function drawChubbyArm(
   ctx: CanvasRenderingContext2D,
   shX: number,
@@ -781,7 +781,7 @@ function drawChubbyArm(
   ctx.restore();
 }
 
-// 粉饼盒底座（位于粉扑下方，完整承托平放粉扑）
+// Powder compact base (under the puff, fully supporting the flat puff)
 function drawCompactTray(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   if (!spec.mirrorVisible) return;
   ctx.save();
@@ -814,13 +814,13 @@ function drawCompactTray(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.restore();
 }
 
-// 粉红圆镜盖 + 握持白左爪（位于粉扑前方，避免粉扑盖住圆镜边缘）
+// Pink round mirror lid + white left paw holding it (in front of the puff, so the puff does not cover the mirror's edge)
 function drawMirrorLidAndLeftPaw(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   if (!spec.mirrorVisible) return;
   ctx.save();
   if (spec.mirrorClipDesk) clipAboveDeskInTile(ctx);
 
-  // 进退场举镜阶段：胖熊左小臂自左身侧键盘后自然弧线连到握镜左爪
+  // While lifting the mirror in/out: the chubby left forearm curves naturally from beside the left body behind the keyboard to the paw holding the mirror
   if (spec.showLeftArm) {
     drawChubbyArm(ctx, 114, 336, spec.leftPawX + 4, spec.leftPawY + 3, 15.5, -6, 6);
   }
@@ -835,14 +835,14 @@ function drawMirrorLidAndLeftPaw(ctx: CanvasRenderingContext2D, spec: FrameSpec)
   ctx.strokeStyle = ink;
   ctx.lineWidth = strokeW;
 
-  // 1. 粉红圆镜面
+  // 1. Pink round mirror face
   ctx.beginPath();
   ctx.ellipse(spec.lidX, spec.lidY, spec.lidR, spec.lidR * 1.02, -0.08, 0, Math.PI * 2);
   ctx.fillStyle = compactPink;
   ctx.fill();
   ctx.stroke();
 
-  // 2. 握住镜盒的圆润白左爪
+  // 2. Rounded white left paw gripping the mirror case
   ctx.save();
   ctx.translate(spec.leftPawX, spec.leftPawY);
   ctx.rotate((spec.leftPawDeg * Math.PI) / 180);
@@ -861,7 +861,7 @@ function drawFlatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.save();
   if (spec.puffClipDesk) clipAboveDeskInTile(ctx);
 
-  // 将手腕延伸限在右侧躯干外轮廓以内，避免向右外探出身体背景
+  // Keep the wrist extension within the right torso's outer outline, so it does not poke out to the right over the background
   const bodyRightLimitX = 286 + spec.hx * 0.14;
   ctx.save();
   ctx.beginPath();
@@ -884,11 +884,11 @@ function drawFlatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   const hw = spec.puffW / 2;
   const hh = spec.puffH / 2;
   const puffBulge = Math.max(0, (spec.puffH - 20) * 0.42);
-  // 蘸粉抬起形变（t35..t39）时手背贴在鼓起粉扑后上缘，平放时保持饱满白色手背
+  // While dipping into powder and lifting (t35..t39) the back of the hand sits against the upper rear edge of the puffed-up puff; when resting flat, the back of the hand stays full and white
   const archBaseY = -hh * 0.78 - 3;
 
-  // 在 tile 坐标系下由手背高度 pArchEndY 直接决定肩线高度与曲率：
-  // 上升（#14..#32）与下降（#62..#85）在任意高度上肩线形态完全一致，绝不上弯起拱，且永不超过头下缘
+  // In tile coordinates the shoulder line height and curvature are determined directly by the back-of-hand height pArchEndY:
+  // rising (#14..#32) and descending (#62..#85) have identical shoulder-line shapes at any height, never arching upward, and never above the lower edge of the head
   const [pStartX, pStartY] = toTile(-26, archBaseY + 4);
   const [c1X, c1Y] = toTile(-24, archBaseY - 24);
   const [c2X, c2Y] = toTile(6, archBaseY - 24);
@@ -905,7 +905,7 @@ function drawFlatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   const [pBotLeftX, pBotLeftY] = toTile(-26, hh + 3);
   const [pBotRightX, pBotRightY] = toTile(hw - 8, hh + 6);
 
-  // 1. 背面圆润小爪拱形：右侧不再向下封死在粉扑上，而是随手推进抬升并汇入右肩/下巴线
+  // 1. Arched rounded back of the small paw: the right side is no longer sealed against the puff below, but rises with the hand and merges into the right shoulder / chin line
   ctx.beginPath();
   ctx.moveTo(pStartX, pStartY);
   ctx.bezierCurveTo(c1X, c1Y, c2X, c2Y, pArchEndX, pArchEndY);
@@ -917,14 +917,14 @@ function drawFlatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.fillStyle = colors.一二.fur;
   ctx.fill();
 
-  // 仅描手背左缘 -> 圆拱 -> 抬升找向肩线的开放上缘（不闭合回粉扑）
+  // Stroke only the back-of-hand left edge -> round arch -> raised open upper edge toward the shoulder line (not closed back onto the puff)
   ctx.beginPath();
   ctx.moveTo(pStartX, pStartY);
   ctx.bezierCurveTo(c1X, c1Y, c2X, c2Y, pArchEndX, pArchEndY);
   ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, shX, shY);
   ctx.stroke();
 
-  // 平行条状薄荷绿绑手带 + 前方完整扁粉扑垫
+  // Parallel strip of mint-green hand band + full flat puff pad in front
   ctx.save();
   ctx.translate(spec.puffX, spec.puffY);
   ctx.rotate(rad);
@@ -939,7 +939,7 @@ function drawFlatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.fill();
   ctx.stroke();
 
-  // 2. 前方轻薄圆角扁粉扑垫（与原图等厚，完整外圈无缺失）
+  // 2. Thin rounded flat puff pad in front (same thickness as the original, complete outer ring with no gaps)
   ctx.beginPath();
   ctx.moveTo(-hw + 11, -hh);
   ctx.bezierCurveTo(-hw * 0.4, -hh - puffBulge - 1.5, hw * 0.4, -hh - puffBulge - 1.5, hw - 11, -hh);
@@ -968,7 +968,7 @@ function drawLiftPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.strokeStyle = ink;
   ctx.lineWidth = strokeW;
 
-  // 1. 连续的右手背与右肩连线（顶部白色手背饱满圆润，下侧汇入头下缘下方）
+  // 1. Continuous line from the right back of hand to the right shoulder (full, rounded white back of hand on top, merging below the head's lower edge)
   const shX = 276 + spec.hx * 0.14;
   const shY = 252 + spec.hy * 0.5;
   ctx.beginPath();
@@ -989,7 +989,7 @@ function drawLiftPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.quadraticCurveTo(266, 255, shX, shY);
   ctx.stroke();
 
-  // 2. 斜套在手背下侧的平行薄荷绿绑手带（留出上方饱满白色手背）
+  // 2. Parallel thin mint-green hand band slanted over the lower side of the back of hand (leaving the full white back of hand above)
   ctx.beginPath();
   ctx.moveTo(196, 247);
   ctx.quadraticCurveTo(215, 245, 232, 239);
@@ -1000,7 +1000,7 @@ function drawLiftPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.fill();
   ctx.stroke();
 
-  // 3. 前方竖起翻转的饱满粉扑
+  // 3. Full puff held up and flipped in front
   ctx.translate(spec.puffX, spec.puffY);
   ctx.rotate((spec.puffDeg * Math.PI) / 180);
   const hw = spec.puffW / 2;
@@ -1013,7 +1013,7 @@ function drawLiftPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
 
 function drawPatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.save();
-  // 将顺延到键盘后方的白色手腕裁在角色底沿以内，避免在无键盘预览中探出躯干底部
+  // Clip the white wrist extending behind the keyboard inside the character's bottom edge, so it does not poke out below the torso in previews without a keyboard
   ctx.beginPath();
   ctx.rect(0, 0, 390, 336);
   ctx.clip();
@@ -1023,7 +1023,7 @@ function drawPatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   const skew = spec.puffSkew;
   const leftLeg = spec.puffLeftLeg;
   const rightLeg = spec.puffRightLeg;
-  // 按粉扑宽度自适应手爪宽度，并在绑手带上方留出与 OLD 一致的饱满白色爪顶
+  // Scale the paw width to the puff width, leaving a full white paw top above the hand band consistent with OLD
   const pawHalf = clamp(hw * 0.39, 17, 25);
   const pawDomeCtrlY = -Math.min(39, domeH * 0.49);
 
@@ -1052,8 +1052,8 @@ function drawPatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
     ctx.fill();
   };
 
-  // 1. 先绘制全部白色底色再统一描边：手腕靠近/高于头下缘时将手上边线平滑汇入固定最高肩线，
-  //    手部下移至下巴下方时肩线维持在头下缘最高处不动。
+  // 1. Draw all the white base first, then stroke uniformly: when the wrist is near or above the head's lower edge, the hand's top edge merges smoothly into the fixed highest shoulder line;
+  //    when the hand moves below the chin, the shoulder line stays fixed at the highest point of the head's lower edge.
   const shY = 245.5 + spec.hy * 0.5;
   const [exitX, exitY] = toTile(pawHalf, 8);
   const connectUpperShoulder = spec.puffDeg < -22 && exitY <= shY + 2;
@@ -1116,7 +1116,7 @@ function drawPatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
     ctx.stroke();
   }
 
-  // 2. 横箍在小爪正面的弧形薄荷绿丝带（上方留出饱满白色爪顶，与原图比例一致）
+  // 2. Curved mint-green ribbon wrapped across the front of the small paw (leaving a full white paw top above, with the same proportions as the original)
   ctx.beginPath();
   ctx.moveTo(-pawHalf - 1, -1);
   ctx.quadraticCurveTo(0, 7, pawHalf + 1, -1);
@@ -1127,7 +1127,7 @@ function drawPatPuff(ctx: CanvasRenderingContext2D, spec: FrameSpec): void {
   ctx.fill();
   ctx.stroke();
 
-  // 3. 蓬松 C 形大粉扑本体（内拱与饱满爪顶完全贴合，不压扁绑带上方的白色手背）
+  // 3. Fluffy C-shaped large puff body (inner arch fits the full paw top exactly, without flattening the white back of hand above the band)
   ctx.beginPath();
   ctx.moveTo(-pawHalf - 1, leftLeg);
   ctx.bezierCurveTo(-pawHalf - 13, leftLeg + 5, -hw + 2, leftLeg - 2, -hw, -18);

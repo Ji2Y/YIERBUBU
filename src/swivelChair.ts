@@ -22,7 +22,7 @@ const palettes = {
   gray: { shell: '#7b6966', lower: '#8b7570', crease: '#63504d' },
 } as const;
 
-// 460×410 原图坐标系下的纯矢量转椅部件（缩放 0.30 后与原图 1:1 对齐）。
+// Pure vector swivel chair parts in the 460×410 original art coordinate system (aligned 1:1 with the original at 0.30 scale)
 const rearLegPath = new Path2D('M 156 309 L 136 309 C 117 309 114 331 130 336 L 156 330 Z');
 const baseLegsPath = new Path2D(
   'M 152 323 C 127 332 103 345 96 357 C 92 365 97 375 109 376 C 122 377 137 370 155 361 '
@@ -64,17 +64,17 @@ export function drawSwivelChair(ctx: CanvasRenderingContext2D, swivel: number, p
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 底部地面阴影
+  // Ground shadow at the bottom
   ctx.beginPath();
   ctx.ellipse(177.5, 364, 116.5, 46, 0, 0, Math.PI * 2);
   ctx.fillStyle = shadowColor;
   ctx.fill();
 
-  // 滚轮
+  // Casters
   drawWheel(ctx, 111, 378);
   drawWheel(ctx, 250, 373);
 
-  // 后支脚、主支脚与气压杆
+  // Rear legs, main legs and gas lift
   ctx.fillStyle = baseColor;
   ctx.lineWidth = 10;
   ctx.fill(rearLegPath);
@@ -84,7 +84,7 @@ export function drawSwivelChair(ctx: CanvasRenderingContext2D, swivel: number, p
   ctx.fill(stemPath);
   ctx.stroke(stemPath);
 
-  // 椅壳底色 + 下缘浅色反光带与折线 + 外轮廓
+  // Chair shell base color + light reflective band along the lower edge with a polyline + outer outline
   ctx.fillStyle = palette.shell;
   ctx.fill(shellPath);
 

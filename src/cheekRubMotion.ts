@@ -1,7 +1,7 @@
 import { clamp, easeInOutCubic, mix, smoothStep } from './drawUtils';
 
 export interface CheekRubFrameSpec {
-  // 头部圆穹参数（240×240 原画坐标系）
+  // Head dome parameters (original 240×240 art coordinate system)
   headTopX: number;
   headTopY: number;
   lTempleX: number;
@@ -9,7 +9,7 @@ export interface CheekRubFrameSpec {
   rTempleX: number;
   rTempleY: number;
 
-  // 腮帮子圆弧参数
+  // Cheek arc parameters
   lNotchX: number;
   lNotchY: number;
   lCheekX: number;
@@ -25,20 +25,20 @@ export interface CheekRubFrameSpec {
   rNotchX: number;
   rNotchY: number;
 
-  // 双耳
+  // Both ears
   lEarX: number;
   lEarY: number;
   rEarX: number;
   rEarY: number;
 
-  // 双眼（圆眼中心 + 下睑挤眼程度 0..1）
+  // Both eyes (round eye center + lower-lid squeeze degree 0..1)
   lEyeX: number;
   lEyeY: number;
   rEyeX: number;
   rEyeY: number;
   squint: number;
 
-  // 腮红
+  // Blush
   lBlushX: number;
   lBlushY: number;
   rBlushX: number;
@@ -46,12 +46,12 @@ export interface CheekRubFrameSpec {
   blushRx: number;
   blushRy: number;
 
-  // 嘴巴（w 中心 + 张口露舌程度 0..1）
+  // Mouth (w center + open-mouth tongue-out degree 0..1)
   mouthX: number;
   mouthY: number;
   mouthOpen: number;
 
-  // 左圆柱形手臂（顶部正半圆圆心、半径、倾角、内腕长度、躯干底 X）
+  // Left cylindrical arm (top half-circle center, radius, tilt angle, inner wrist length, torso bottom X)
   lTorsoX: number;
   lCapX: number;
   lCapY: number;
@@ -59,7 +59,7 @@ export interface CheekRubFrameSpec {
   lArmTilt: number;
   lInnerLen: number;
 
-  // 右圆柱形手臂
+  // Right cylindrical arm
   rTorsoX: number;
   rCapX: number;
   rCapY: number;
@@ -67,15 +67,15 @@ export interface CheekRubFrameSpec {
   rArmTilt: number;
   rInnerLen: number;
 
-  // 向上搓脸时脸颊上缘探进头部的折弧强度（F0 最强，F4–F6 严格为 0）
+  // Strength of the fold arc where the cheek's upper edge pokes into the head during the upward rub (strongest at F0, strictly 0 for F4–F6)
   cheekFold: number;
 }
 
 export interface CheekRubPose {
   spec: CheekRubFrameSpec;
-  armLift: number;     // 0 = 双爪完全藏在键盘后，1 = 抬起到脸颊揉脸位
-  shadowAlpha: number; // 0 = 无爪尖阴影，1 = 完整爪尖接触阴影
-  originY: number;     // 角色垂直偏移：静息对齐 -11，揉脸微抬 -15
+  armLift: number;     // 0 = both paws fully hidden behind the keyboard, 1 = raised to the cheek rubbing position
+  shadowAlpha: number; // 0 = no paw-tip shadow, 1 = full paw-tip contact shadow
+  originY: number;     // Vertical character offset: -11 aligned to rest, slightly raised to -15 while rubbing the face
 }
 
 export const cheekRubEnterMs = 740;
@@ -84,7 +84,7 @@ const cheekRubCycles = 6;
 const cheekRubExitMs = 640;
 export const cheekRubDurationMs = cheekRubEnterMs + cheekRubCycleMs * cheekRubCycles;
 
-// 对齐 drawBearScene 日常坐姿（facing='left'）的 240×240 静息基准姿态（身体稳坐转椅，仅转头与抬爪）
+// 240×240 resting baseline pose aligned to the everyday sitting pose of drawBearScene (facing='left') (body sits steadily on the swivel chair, only the head turns and the paws lift)
 export const idleRestSpec: CheekRubFrameSpec = {
   headTopX: 121.5, headTopY: 46.8,
   lTempleX: 35.5, lTempleY: 128.0, rTempleX: 214.0, rTempleY: 128.0,
@@ -101,7 +101,7 @@ export const idleRestSpec: CheekRubFrameSpec = {
 };
 
 const cheekRubFrames: readonly CheekRubFrameSpec[] = [
-  // F0: 最强上推挤脸、双眼挤弯、w 闭口
+  // F0: strongest upward push squeezing the face, both eyes squeezed into curves, closed w mouth
   {
     headTopX: 120.5, headTopY: 42.0,
     lTempleX: 31.5, lTempleY: 116.0, rTempleX: 208.5, rTempleY: 110.0,
@@ -116,7 +116,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 194.0, rCapX: 170.5, rCapY: 170.5, rCapR: 16.2, rArmTilt: 0.05, rInnerLen: 31.0,
     cheekFold: 1.0,
   },
-  // F1: 双爪向外滑、脸颊更圆更宽、半眯眼
+  // F1: both paws slide outward, cheeks rounder and wider, half-squinting eyes
   {
     headTopX: 120.5, headTopY: 44.0,
     lTempleX: 30.5, lTempleY: 116.0, rTempleX: 210.0, rTempleY: 111.0,
@@ -131,7 +131,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 195.0, rCapX: 179.5, rCapY: 175.5, rCapR: 16.0, rArmTilt: 0.30, rInnerLen: 30.0,
     cheekFold: 0.72,
   },
-  // F2: 脸颊最宽、双爪滑到最外侧、将睁未睁
+  // F2: cheeks widest, both paws slid to the outermost, about to open the eyes but not yet
   {
     headTopX: 120.5, headTopY: 46.5,
     lTempleX: 29.5, lTempleY: 118.0, rTempleX: 211.5, rTempleY: 113.0,
@@ -146,7 +146,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 195.5, rCapX: 185.5, rCapY: 181.5, rCapR: 15.8, rArmTilt: 0.42, rInnerLen: 29.0,
     cheekFold: 0.48,
   },
-  // F3: 双眼全睁圆点、张开小口露舌、双爪落低托腮
+  // F3: both eyes fully open as round dots, small open mouth with tongue showing, both paws drop low to support the cheeks
   {
     headTopX: 121.0, headTopY: 49.5,
     lTempleX: 30.5, lTempleY: 126.0, rTempleX: 212.0, rTempleY: 120.0,
@@ -161,7 +161,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 195.0, rCapX: 183.0, rCapY: 189.0, rCapR: 15.8, rArmTilt: 0.34, rInnerLen: 26.0,
     cheekFold: 0.16,
   },
-  // F4: 头最低、脸圆润收窄、大开口露舌卖萌、双爪收进开始托起
+  // F4: head lowest, face rounded and narrower, wide open mouth with tongue out looking cute, both paws draw in and start lifting
   {
     headTopX: 121.5, headTopY: 51.5,
     lTempleX: 32.5, lTempleY: 134.0, rTempleX: 211.5, rTempleY: 128.0,
@@ -176,7 +176,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 194.0, rCapX: 178.0, rCapY: 194.5, rCapR: 15.6, rArmTilt: 0.20, rInnerLen: 24.5,
     cheekFold: 0,
   },
-  // F5: 头部回升、大笑露舌、双爪往中间收拢
+  // F5: head rises again, big laugh with tongue out, both paws draw toward the middle
   {
     headTopX: 121.5, headTopY: 48.5,
     lTempleX: 34.0, lTempleY: 132.0, rTempleX: 210.5, rTempleY: 126.0,
@@ -191,7 +191,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 193.0, rCapX: 173.0, rCapY: 189.5, rCapR: 15.6, rArmTilt: 0.10, rInnerLen: 25.5,
     cheekFold: 0,
   },
-  // F6: 脸最圆润窄小、双爪靠得最拢并向上蓄力
+  // F6: face roundest and narrowest, both paws closest together and charging upward
   {
     headTopX: 121.5, headTopY: 46.5,
     lTempleX: 35.0, lTempleY: 128.0, rTempleX: 210.0, rTempleY: 122.0,
@@ -206,7 +206,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
     rTorsoX: 192.0, rCapX: 166.5, rCapY: 186.0, rCapR: 15.4, rArmTilt: -0.03, rInnerLen: 26.0,
     cheekFold: 0,
   },
-  // F7: 双爪猛地顶起脸颊、脸圆鼓变宽、眼开始半挤、小嘴快闭拢
+  // F7: both paws push the cheeks up abruptly, face puffed and wider, eyes starting to half squeeze, small mouth about to close
   {
     headTopX: 121.0, headTopY: 44.0,
     lTempleX: 33.5, lTempleY: 122.0, rTempleX: 210.0, rTempleY: 116.0,
@@ -223,7 +223,7 @@ const cheekRubFrames: readonly CheekRubFrameSpec[] = [
   },
 ];
 
-// 进入准备帧（基于 F6 贴脸姿态，但闭口微笑等待初次上推挤脸）
+// Entrance ready frame (based on the F6 face-hugging pose, but with a closed smiling mouth waiting for the first upward push to squeeze the face)
 const readyToRubSpec: CheekRubFrameSpec = {
   ...cheekRubFrames[6],
   mouthOpen: 0,
@@ -256,10 +256,10 @@ function sampleCheekRubSpec(frameFloat: number): CheekRubFrameSpec {
 }
 
 /**
- * 完整进入 + 循环姿态曲线：
- * - 0..459ms: 身体稳坐原地，头部由日常朝左转正微歪，双圆柱爪从键盘后柔和抬起贴脸；
- * - 459..740ms: 双爪顺势上推（ready → F7 → F0），脸颊鼓起、折弧与挤眼同步浮现；
- * - 740ms+: 连续循环 8 帧双手揉脸动作。
+ * Full entrance + loop pose curve:
+ * - 0..459ms: body sits steadily in place, the head turns from the everyday left-facing to frontal with a slight tilt, and the two cylindrical paws lift gently from behind the keyboard to the face;
+ * - 459..740ms: both paws push upward (ready → F7 → F0), cheeks puff out, with the fold arc and eye squeeze appearing in sync;
+ * - 740ms+: continuous loop of the 8-frame two-handed face-rubbing motion.
  */
 export function cheekRubPoseAt(elapsedMs: number): CheekRubPose {
   if (elapsedMs < cheekRubEnterMs) {
@@ -310,7 +310,7 @@ export function cheekRubExitPoseAt(exitElapsedMs: number, from: CheekRubPose): C
   if (exitElapsedMs >= duration) return null;
 
   const p = clamp(exitElapsedMs / duration, 0, 1);
-  // 0..0.34 先松脸收嘴、双爪保持贴脸；0.28..0.88 双爪柔和落回键盘后，同时头部转回日常坐姿。
+  // 0..0.34 first relax the face and close the mouth while both paws stay on the face; 0.28..0.88 both paws gently drop back behind the keyboard while the head turns back to the everyday sitting pose.
   const relax = smoothStep(p / 0.36);
   const armDrop = easeInOutCubic((p - 0.28) / 0.60);
   const returnHead = easeInOutCubic((p - 0.34) / 0.66);

@@ -6,11 +6,11 @@ import {
   appendRoundRect, bell, clamp, clipAboveKeyboard, easeInCubic, easeOutBack, easeOutCubic, mix, oval, smoothStep,
 } from './drawUtils';
 
-// 还原 681.gif（一二）与 682.gif（布布）的 24 帧「粗现」节奏（0–2300ms），
-// 再在 2300–3000ms 平滑过渡到正常 3/4 坐姿待机。
+// Recreates the 24-frame "Pop!" rhythm (0–2300ms) of 681.gif (Yier) and 682.gif (Bubu),
+// then transitions smoothly over 2300–3000ms to the normal 3/4 sitting idle pose.
 export const entranceMs = 3_000;
 
-// 椅子摇晃时的场景枢轴（对应熊坐标系下的椅座中心）。
+// Scene pivot while the chair rocks (corresponds to the chair seat center in the bear coordinate system).
 const chairPivot = bearToScene.transformPoint({ x: 131, y: 188 });
 
 function drawBubuEar(
@@ -43,7 +43,7 @@ function drawYierEar(
   ctx.restore();
 }
 
-// 与 bearScene.ts 待机态（reach = 0）完全一致的躯干和左爪，确保 3000ms 无缝交接。
+// Torso and left paw identical to the bearScene.ts idle state (reach = 0), ensuring a seamless hand-off at 3000ms.
 function drawRestingTorsoAndPaw(ctx: CanvasRenderingContext2D, character: Character, alpha: number): Path2D[] {
   const bodies: Path2D[] = [];
   ctx.save();
@@ -69,7 +69,7 @@ function drawRestingTorsoAndPaw(ctx: CanvasRenderingContext2D, character: Charac
   ctx.stroke(edge);
   bodies.push(torso);
 
-  // posePaw(null, 0) 的精确几何
+  // Exact geometry of posePaw(null, 0)
   const angle = -1.05;
   const radius = 11.5;
   const tangent = 8;
@@ -114,7 +114,7 @@ function drawRimPaws(ctx: CanvasRenderingContext2D, character: Character, pawLif
   const height = mix(5, 26, pawLift);
   const width = mix(12, 10.4, clamp((pawLift - 0.38) / 0.62));
 
-  // 沿着键盘后沿轻微向右下方倾斜的透视线扒住边缘。
+  // Grip the edge along a perspective line tilted slightly down and to the right along the keyboard's back edge.
   for (const [x, y, tilt] of [[77, 164.5, -0.05], [165, 168.8, 0.09]] as const) {
     ctx.save();
     ctx.translate(x, y);
@@ -162,22 +162,22 @@ function drawCuxianText(
   ctx.rotate(angle);
   ctx.scale(popScale, popScale);
 
-  ctx.font = '900 42px "ZCOOL KuaiLe", "YouYuan", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", sans-serif';
+  ctx.font = '900 42px "ZCOOL KuaiLe", "YouYuan", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", cursive, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // 透明桌宠叠在任意深浅壁纸上都需要白色外描边保持清晰。
+  // The transparent pet is overlaid on wallpapers of any brightness, so it needs a white outer outline to stay clear.
   ctx.lineWidth = 10;
   ctx.strokeStyle = '#ffffff';
-  ctx.strokeText('粗现', 0, 0);
+  ctx.strokeText('Pop!', 0, 0);
 
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
-  ctx.strokeText('粗现', 0, 0);
-  ctx.fillText('粗现', 0, 0);
+  ctx.strokeText('Pop!', 0, 0);
+  ctx.fillText('Pop!', 0, 0);
 
   if (sparkAlpha > 0.01) {
     ctx.save();
@@ -239,13 +239,13 @@ function poseAt(t: number): EntrancePose {
   let sparkAlpha = 0;
 
   if (t < 400) {
-    // #0–#3：藏在键盘后轻轻晃动两次，椅背随之窸窣微动。
+    // #0–#3: sway gently twice hidden behind the keyboard, with the chair back rustling along.
     const w1 = bell(t, 0, 60, 175);
     const w2 = bell(t, 195, 255, 375);
     chairRotDeg = (w1 - w2) * 2.6;
     chairDy = -(w1 + w2 * 0.95) * 2.5;
   } else if (t < 770) {
-    // #4–#6：双爪扒上键盘后沿 -> 高举伸爪 -> 压回边缘蓄力 180ms。
+    // #4–#6: both paws grip the keyboard's back edge -> reach up high -> press back on the edge, storing energy for 180ms.
     if (t < 500) {
       pawLift = mix(0, 0.36, easeOutCubic((t - 400) / 100));
     } else if (t < 590) {
@@ -256,7 +256,7 @@ function poseAt(t: number): EntrancePose {
       chairDy = 2.0 * drop;
     }
   } else if (t < 950) {
-    // #7–#8：头顶探出，接着挤出一半、耳朵压扁、眯起 > < 眼用力顶出。
+    // #7–#8: head pokes out, then squeezes out halfway, ears flattened, squinted > < eyes pushing out hard.
     pawLift = 0.40;
     earSquish = 1;
     eyeMode = 'squint';
@@ -271,7 +271,7 @@ function poseAt(t: number): EntrancePose {
       scaleY = 0.96;
     }
   } else if (t < 1_220) {
-    // #9–#11：弹性冲顶「粗现」+ 吐粉舌 -> 压扁落位睁圆眼 -> 轻回弹站稳。
+    // #9–#11: springy burst upward with "Pop!" + sticking out a pink tongue -> squash into place with round eyes open -> small rebound to steady.
     pawLift = 0.38;
     earPop = bell(t, 970, 1_020, 1_140);
     if (t < 1_040) {
@@ -299,7 +299,7 @@ function poseAt(t: number): EntrancePose {
       collarVis = 1;
     }
   } else if (t < 2_300) {
-    // #12–#23：开心停留并在 #14（1400ms）、#16（1585ms）完成招牌双眨眼。
+    // #12–#23: stay happily and complete the signature double blink at #14 (1400ms) and #16 (1585ms).
     pawLift = 0.38;
     const breath = Math.sin((t - 1_220) * 0.0055);
     dropY = breath * 0.9;
@@ -311,7 +311,7 @@ function poseAt(t: number): EntrancePose {
     const blink2 = t >= 1_585 && t < 1_680;
     eyeMode = blink1 || blink2 ? 'blink' : 'open';
   } else {
-    // 2300–3000ms：收舌、收爪、头部从正脸平滑转回正常 3/4 待机坐姿。
+    // 2300–3000ms: tongue in, paws in, head turns smoothly from front-facing back to the normal 3/4 idle sitting pose.
     const p = clamp((t - 2_300) / (entranceMs - 2_300));
     dropY = 0;
     tongueOpen = 1 - smoothStep(p / 0.42);
@@ -322,7 +322,7 @@ function poseAt(t: number): EntrancePose {
     torsoAlpha = smoothStep((p - 0.22) / 0.48);
   }
 
-  // 「粗现」在 #9 弹出，随原图节奏轻微手绘抖动，收尾阶段淡出。
+  // "Pop!" pops out at #9, jitters slightly by hand following the original art's rhythm, and fades out at the end.
   if (t >= 950 && t < 2_620) {
     if (t < 1_100) {
       const p = clamp((t - 950) / 150);
@@ -359,7 +359,7 @@ export function drawEntrance(
   const pose = poseAt(clamp(elapsedMs, 0, entranceMs));
   const isBubu = character === '布布';
 
-  // 1. 转椅：开场窸窣晃动时随小熊一起微摆。
+  // 1. Swivel chair: sways with the bear during the rustling opening.
   const chairCamera = pose.chairDy !== 0 || pose.chairRotDeg !== 0
     ? new DOMMatrix()
       .translate(chairPivot.x, chairPivot.y + pose.chairDy * 2)
@@ -368,7 +368,7 @@ export function drawEntrance(
     : undefined;
   drawSceneChair(ctx, character, chairCamera ? { camera: chairCamera } : undefined);
 
-  // 2. 钻出阶段的躯干与项圈（键盘后方图层）。
+  // 2. Torso and collar during the pop-out phase (layer behind the keyboard).
   let bodyPaths: Path2D[] = [];
   ctx.save();
   if (pose.clipBehindDesk) clipAboveKeyboard(ctx, -0.5);
@@ -420,10 +420,10 @@ export function drawEntrance(
   }
   ctx.restore();
 
-  // 3. 键盘与鼠标：固定在前景，支持出场期间按键帽仍实时响应。
+  // 3. Keyboard and mouse: fixed in the foreground, keycaps still respond live during the exit.
   drawWorkstation(ctx, workstation, character);
 
-  // 4. 头部：钻出期严格裁在键盘后沿上方，落座后与 bearScene.ts 绘制层级一致。
+  // 4. Head: during the pop-out it is strictly clipped above the keyboard's back edge; once seated, the layering is consistent with bearScene.ts.
   ctx.save();
   if (pose.clipBehindDesk) clipAboveKeyboard(ctx, -0.5);
   ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
@@ -506,7 +506,7 @@ export function drawEntrance(
     }
   }
 
-  // 五官：正脸（+11）平滑过渡到正常待机视线。
+  // Facial features: front-facing (+11) transitioning smoothly to the normal idle gaze.
   ctx.save();
   ctx.translate(mix(11, 0, pose.sideMix), 0);
   ctx.fillStyle = ink;
@@ -558,9 +558,9 @@ export function drawEntrance(
   ctx.restore();
   ctx.restore();
 
-  // 5. 扒在键盘后沿的两只小爪，放在键盘前景上方。
+  // 5. The two small paws gripping the keyboard's back edge, placed above the keyboard foreground.
   drawRimPaws(ctx, character, pose.pawLift, pose.pawAlpha);
 
-  // 6. 左上角手绘「粗现」字样。
+  // 6. Hand-drawn "Pop!" text in the upper left.
   drawCuxianText(ctx, pose.textScale, pose.textAlpha, pose.textWobble, pose.sparkAlpha);
 }

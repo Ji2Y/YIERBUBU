@@ -21,7 +21,7 @@ pub fn low_power_mode() -> bool {
 extern "C" fn pet_screens_changed() {
     if let Some(app) = APP.get() {
         if let Err(error) = crate::desktop::screens_changed(app) {
-            eprintln!("无法检查桌宠所在屏幕: {error}");
+            eprintln!("Could not check which screen the pet is on: {error}");
         }
     }
 }
@@ -62,7 +62,7 @@ pub fn install(app: &AppHandle, window: &tauri::WebviewWindow) {
         unsafe { observe_pet_exposure(native) };
     }
     if !unsafe { install_pet_dock_menu() } {
-        eprintln!("无法注册桌宠 Dock 菜单");
+        eprintln!("Could not register the pet Dock menu");
     }
 }
 
@@ -82,7 +82,7 @@ extern "C" fn pet_resume_input(after_wake: bool) -> bool {
 fn apply(action: MenuAction) {
     if let Some(app) = APP.get() {
         if let Err(error) = run_menu_action(app, action) {
-            eprintln!("Dock 菜单操作失败: {error}");
+            eprintln!("Dock menu action failed: {error}");
         }
     }
 }

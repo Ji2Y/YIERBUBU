@@ -4,9 +4,9 @@ import { exitFrames } from './exitPoses';
 import { drawKeyboard } from './keyboard';
 import { drawMouse } from './mouse';
 
-// 还原 697.gif（一二）与 698.gif（布布）的「蹬桌下班」退场动作：
-// 0–160ms 静默态实心微沉起势 + 皱眉，160–2700ms 播放 #3–#23 蹬远旋转退场，
-// 并在 #9 蹬桌瞬间同步触发键盘被蹬走滑动，#10 起以纯矢量笔触绘制「下班」。
+// Recreates the "kick off the desk and clock out" exit of 697.gif (Yier) and 698.gif (Bubu):
+// 0–160ms solid slight sink wind-up in the quiet state + frown, 160–2700ms plays #3–#23 kicking away and spinning out,
+// and at the moment of the kick at #9 the keyboard is kicked away and slides in sync, and from #10 a pure vector "Bye!" is drawn.
 export const exitMs = 2_700;
 
 const startFrame = 3;
@@ -23,28 +23,11 @@ const poseScale = gifScale * 240 / 640;
 
 const noRub = { x: 0, y: 0, amount: 0 };
 
-// 矢量「下班」手写笔触（在原始 240×240 GIF 坐标系中定位，避免低清位图白边与闪烁）。
-const xiabanStrokes = new Path2D([
-  // 下
-  'M 14 49 Q 29 48 45 48',
-  'M 29.5 49 Q 29.8 65 30.2 80',
-  'M 35 59 Q 39.5 61.5 43.5 65',
-  // 班：左「王」
-  'M 10 101 Q 16.5 100.5 23 100',
-  'M 11 113 Q 17 113 23 113',
-  'M 17 101 L 17.5 126.5',
-  'M 11 128 Q 17.5 127 24.5 125.5',
-  // 班：中「丶」与竖撇
-  'M 28.5 107.5 L 28.5 115.5',
-  'M 35 94 Q 34 114 32 130.5',
-  // 班：右「王」
-  'M 39.5 101.5 Q 46.5 101 52.5 100.5',
-  'M 39 113.5 Q 46.5 113 53.5 113',
-  'M 46.5 102 Q 46.2 114 45.5 127',
-  'M 38.5 128 Q 47 127.5 55.5 127.5',
-].join(' '));
+// Hand-written "Bye!" label (positioned in the original 240×240 GIF coordinate system).
+const clockOutLabel = 'Bye!';
+const clockOutLabelFont = '900 30px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", cursive, sans-serif';
 
-// #3–#5 按姿态定时刷新，从 #6 起连续绘制桌面抖动、滑出和文字。
+// #3–#5 refresh on a pose timer; from #6 the desk shaking, sliding out and the text are drawn continuously.
 export function exitHoldUntil(time: number): number {
   const frame = Math.floor((time - prepMs) / frameDurationMs);
   if (frame < 0 || startFrame + frame >= trembleFrame) return 0;
@@ -72,12 +55,12 @@ function drawExitPose(
   rawFrame: number,
 ): void {
   const isBubu = character === '布布';
-  // #22、#23 角色已离开画面，桌面和文字继续播放。
+  // #22, #23: the character has left the frame; the desk and text keep playing.
   const frame = exitFrames[Math.floor(rawFrame) - startFrame];
   if (!frame) return;
   const pose = frame[character];
 
-  // #14–#17 把原画的右边界移到画布外，避免出画时提前截断。
+  // #14–#17: move the original art's right boundary outside the canvas, to avoid cutting off early as it exits.
   const exitSlideX = 10 * smoothStep((rawFrame - 14) / 3);
   ctx.save();
   ctx.translate(originX + exitSlideX, originY);
@@ -130,13 +113,15 @@ function drawXiabanText(ctx: CanvasRenderingContext2D, rawFrame: number): void {
   ctx.translate(-32, -90);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // 保留原画风格的细白描边（纯矢量渲染，深色桌面上清晰且无闪烁）
+  ctx.font = clockOutLabelFont;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Keep a thin white outline in the original art style (readable on dark desktops, no flicker)
+  ctx.lineWidth = 7;
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 4.6 + 3.0;
-  ctx.stroke(xiabanStrokes);
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 4.6;
-  ctx.stroke(xiabanStrokes);
+  ctx.strokeText(clockOutLabel, 32, 90);
+  ctx.fillStyle = ink;
+  ctx.fillText(clockOutLabel, 32, 90);
   ctx.restore();
 }
 

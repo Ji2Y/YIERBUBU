@@ -26,7 +26,7 @@ const restingHeadHit = new Path2D('M 40 86 C 19 89 17 63 37 58 L 52 54 C 71 29 1
 const identity = new DOMMatrix();
 const stillRub = { x: 0, y: 0, amount: 0 };
 
-// 五组头部轮廓（一二封闭下巴，布布开放下巴共享同一外圈曲线）。
+// Five head outlines (Yier has a closed chin, Bubu has an open chin sharing the same outer curve).
 interface HeadGeometry {
   fill: Path2D;
   bubuStroke: Path2D;
@@ -89,7 +89,7 @@ const headPose28 = makeHeadGeometry(
   'C 155.5 140.5 139.0 147.5 122.0 151.2 C 111.5 153.2 101.8 153.4 92.0 152.6',
 );
 
-// 一二领结（双圆瓣，右瓣上缘内收）。
+// Yier's bow tie (double lobes, the right lobe's upper edge tucked in).
 const collarPath = new Path2D(
   'M 136.5 137.0 L 158.0 131.5 C 156.5 133.8 156.2 135.2 157.8 136.8 '
   + 'C 160.8 139.2 161.8 143.2 159.5 146.5 C 157.2 149.2 152.2 149.5 149.5 146.2 '
@@ -97,7 +97,7 @@ const collarPath = new Path2D(
   + 'C 137.2 138.2 136.5 137.8 136.5 137.0 Z',
 );
 
-// 伸展阶段五官路径（f=0..11）。
+// Facial feature paths in the stretching phase (f=0..11).
 const stretchBrowsPath = new Path2D(
   'M 113.2 68.0 L 118.2 69.4 '
   + 'M 136.2 62.2 L 133.6 66.2',
@@ -111,7 +111,7 @@ const stretchMouthPath = new Path2D(
   + 'C 132.2 86.4 136.8 85.4 137.2 81.5',
 );
 
-// 呼气/松弛阶段五官路径（上下两横微收口构成圆润倒梯形眯眼）。
+// Facial feature paths in the exhale/relaxed phase (two short horizontal lines slightly closed make a rounded inverted-trapezoid squint).
 const exhaleStartEyesUpper = new Path2D('M 98.8 106.5 L 110.2 104.8 M 150.8 95.2 L 161.2 94.8');
 const exhaleStartEyesLower = new Path2D('M 100.0 108.5 L 108.8 107.1 M 151.8 97.4 L 160.2 97.0');
 const restEyesUpper = new Path2D('M 99.0 107.6 L 110.2 104.2 M 150.2 94.8 L 160.8 94.6');
@@ -133,7 +133,7 @@ const restLip = new Path2D(
   + 'C 132.5 101.8 135.8 101.2 136.8 98.0',
 );
 
-// 五组躯干与双脚轮廓（f=0/1/12/13/28）。
+// Five torso and two-foot outlines (f=0/1/12/13/28).
 interface BodyGeometry {
   bubuEdge: Path2D;
   bubuFill: Path2D;
@@ -262,7 +262,7 @@ interface LimbPaths {
   edge: Path2D;
 }
 
-// 右侧手臂与胸腋折痕路径（按姿态查表，热路径零分配）。
+// Right arm and chest/armpit crease paths (lookup by pose, zero allocation on the hot path).
 const rightArms: Record<ArmPose, LimbPaths> = {
   stretch0: {
     fill: new Path2D('M 170 120 C 180.5 118 187.0 121 186.5 129 C 186.0 133 185.0 135 182.8 136 L 170 140 Z'),
@@ -292,7 +292,7 @@ const rightChestCreases: Partial<Record<ArmPose, Path2D>> = {
   rest: new Path2D('M 173.0 142.0 C 176.0 144.2 179.0 146.5 181.5 149.0'),
 };
 
-// 放下后的前景左臂路径（f=12..28）。
+// Foreground left arm path after lowering it (f=12..28).
 const leftArms: Partial<Record<ArmPose, LimbPaths>> = {
   drop12: {
     fill: new Path2D(
@@ -326,7 +326,7 @@ const leftArms: Partial<Record<ArmPose, LimbPaths>> = {
   },
 };
 
-// 伸展阶段高举在左下颊前的小拳头（外边线从手腕无缝延续至指尖）。
+// Small fist raised high in front of the lower left cheek during the stretch phase (outer edge continues seamlessly from the wrist to the fingertips).
 const leftFists: Record<'stretch0' | 'stretch1', LimbPaths & { crease: Path2D }> = {
   stretch0: {
     fill: new Path2D(
@@ -360,7 +360,7 @@ const leftFists: Record<'stretch0' | 'stretch1', LimbPaths & { crease: Path2D }>
   },
 };
 
-// 颤抖波浪线（f=0..11 奇偶交替）。
+// Trembling wavy lines (f=0..11 alternating odd/even).
 const trembleEven = new Path2D(
   'M 194.8 120.2 L 196.2 122.2 '
   + 'M 197.8 130.5 C 197.0 133.5 197.5 135.5 200.5 138.0 '
@@ -391,7 +391,7 @@ function makeClosedCloud(d: string, fillStyle: string, strokeStyle: string, line
   return { fill: path, stroke: path, fillStyle, strokeStyle, lineWidth };
 }
 
-// 呼气小白云（f=12..17）。
+// Small exhale white cloud (f=12..17).
 const breathClouds: Record<number, CloudLayer> = {
   12: makeClosedCloud(
     'M 140.2 102.5 C 146.8 105.0 155.0 106.4 160.5 106.8 '
@@ -539,7 +539,7 @@ function specForFrame(frame: number): FrameSpec {
   return restSpecBase;
 }
 
-// 5 组蓝色漂浮小泡泡（每组 5 帧生命周期：4 帧升起长大 + 1 帧五向短线炸裂）。
+// 5 groups of blue floating small bubbles (each group has a 5-frame life cycle: 4 frames rising and growing + 1 frame of five-way short-line burst).
 interface BubbleTrack {
   start: number;
   stages: readonly [number, number, number][];
@@ -851,7 +851,7 @@ function drawStretchArtwork(ctx: CanvasRenderingContext2D, character: Character,
   ctx.save();
   ctx.translate(artworkX + frameSize * artworkScale, artworkY);
   ctx.scale(-artworkScale, artworkScale);
-  // 像素索引 (x, y) 的 Canvas 2D 几何中心位于 (x + 0.5, y + 0.5)。
+  // The Canvas 2D geometric center of pixel index (x, y) is at (x + 0.5, y + 0.5).
   ctx.translate(0.5, 0.5);
 
   drawRightArmBehindTorso(ctx, character, spec.armPose, spec.armDy);

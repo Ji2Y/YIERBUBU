@@ -26,7 +26,7 @@
     }, {
       "label": "pet-menu",
       "url": "pet-menu.html",
-      "title": "桌宠快捷菜单",
+      "title": "Pet Menu",
       "create": false,
       "visible": false,
       "focus": false,
@@ -41,7 +41,7 @@
       "skipTaskbar": true
     }, {
       "label": "settings",
-      "title": "一二和布布 · 设置",
+      "title": "Yier & Bubu · Settings",
       "url": "settings.html",
       "create": false,
       "visible": false,
@@ -55,7 +55,7 @@
       "maximizable": false
     }, {
       "label": "update",
-      "title": "一二和布布 · 发现新版本",
+      "title": "Yier & Bubu · Update Available",
       "url": "update.html",
       "create": false,
       "visible": false,
@@ -86,7 +86,7 @@
   "bundle": {
     "active": true,
     "publisher": "YIERBUBU",
-    "shortDescription": "一二和布布桌面宠物",
+    "shortDescription": "Yier & Bubu desktop pet",
     "icon": ["icons/icon.png", "icons/icon.ico"]
   }
 }

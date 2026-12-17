@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSInputMonitoringUsageDescription</key>
-  <string>一二和布布需要「输入监控」权限，以便在后台实时同步你的敲键盘与移动鼠标动画。所有输入仅在本机内存用于驱动画面，不会记录或上传。</string>
+  <string>Yier &amp; Bubu needs Input Monitoring permission to sync typing and mouse-movement animations in the background. All input is used in memory on this Mac only to drive the animation and is never recorded or uploaded.</string>
 </dict>
 </plist>

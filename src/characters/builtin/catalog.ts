@@ -19,13 +19,13 @@ export const DEFAULT_CHARACTER_REF: CharacterRef = YIER_REF;
 
 export const BUILTIN_PACK_SUMMARY: PackSummary = Object.freeze({
   id: BUILTIN_PACK_ID,
-  name: '一二和布布',
+  name: 'Yier & Bubu',
   version: '1.0.0',
   author: 'YIERBUBU',
   builtin: true,
   members: Object.freeze([
-    Object.freeze({ id: BUILTIN_MEMBER_YIER, name: '一二' }),
-    Object.freeze({ id: BUILTIN_MEMBER_BUBU, name: '布布' }),
+    Object.freeze({ id: BUILTIN_MEMBER_YIER, name: 'Yier' }),
+    Object.freeze({ id: BUILTIN_MEMBER_BUBU, name: 'Bubu' }),
   ]) as readonly [{ readonly id: string; readonly name: string }, { readonly id: string; readonly name: string }],
 });
 

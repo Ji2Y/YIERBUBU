@@ -23,7 +23,7 @@ const floor = 387;
 const hops = { 一二: yierHop, 布布: bubuHop };
 const walks = { 一二: yierWalk, 布布: bubuWalk };
 const departures = { 一二: yierLeave, 布布: bubuLeave };
-// 离场共走两个六步循环，第二轮用眨眼姿态替换第 4、5 步。
+// The exit takes two six-step loops, and in the second loop blink poses replace steps 4 and 5.
 const departureSteps = [0, 1, 2, 3, 4, 5, 0, 1, 2, 6, 7, 5];
 const stepFeet = [211, 210];
 const noRub = { x: 0, y: 0, amount: 0 };
@@ -44,7 +44,7 @@ interface Placement {
 
 const fadePoses = new WeakMap<SwitchPose, SwitchPose>();
 
-// 淡入淡出时按奇偶规则挖掉色块下的底色，避免多层半透明填充让白毛变暗。
+// During fade in/out, cut out the base color under the color blocks using even-odd rules, to avoid multiple translucent fill layers darkening the white fur.
 function poseForFade(pose: SwitchPose): SwitchPose {
   const cached = fadePoses.get(pose);
   if (cached) return cached;
@@ -124,7 +124,7 @@ function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, radius: num
 function drawHop(ctx: CanvasRenderingContext2D, character: Character, elapsed: number,
   x0: number, x1: number, alpha: number,
 ): void {
-  // 两次跳跃各有八个姿态。落地后保持位置，直到下一跳或击掌。
+  // Each of the two jumps has eight poses. After landing, hold position until the next jump or the high-five.
   const tick = elapsed / poseMs;
   const index = Math.min(Math.floor(tick), hopLift.length - 1);
   const x = mix(x0, x1, mix(hopTravel[index], hopTravel[index + 1], tick - index));
@@ -142,7 +142,7 @@ function drawJumpOff(ctx: CanvasRenderingContext2D, time: number, character: Cha
   const compression = Math.sin(Math.PI * clamp((time - jumpOffEnd) / 110));
   shadow(ctx, x, floor + 3, 44, 0.12 * alpha * between(time, 960, jumpOffEnd));
   const bubu = character === '布布';
-  // 跳离椅子复用走路的第 1、5 个姿态，落地时沿脚底压缩。
+  // Jumping off the chair reuses the 1st and 5th walking poses, compressing along the soles on landing.
   paint(ctx, walks[character][frame * 4], {
     x, y, scale, scaleY: scale * (1 - 0.055 * compression), alpha,
     mirror: !bubu, tilt: -0.105 * Math.sin(Math.PI * progress), pivotX: 121, pivotY: bubu ? 222 : stepFeet[frame],
@@ -178,7 +178,7 @@ function pairFrameAt(time: number): number {
   return Math.min(lastPairFrame, Math.floor((time - pairStart) / poseMs));
 }
 
-// 击掌中段只有姿态切换。淡入淡出、转椅和镜头移动时仍逐帧绘制。
+// During the middle of the high-five only the pose switches. Fade in/out, the swivel chair and camera movement are still drawn frame by frame.
 export function switchHoldUntil(time: number): number {
   if (time < pairStart + pairFade || time >= pairEnd) return 0;
   const frame = pairFrameAt(time);
@@ -209,7 +209,7 @@ export function drawCharacterSwitch(ctx: CanvasRenderingContext2D, time: number,
 ): void {
   const oldX = from === '一二' ? 423 : 418;
   const newX = from === '一二' ? 239 : 258;
-  // 站立段的构图比桌前更宽，等接班角色坐好后再回到原比例。
+  // The standing segment's composition is wider than at the desk; return to the original scale once the successor character is seated.
   const wide = between(time, retreatDuration, jumpOffStart) * (1 - between(time, 3_640, 4_040));
   const scale = 1 - 0.16 * wide;
   ctx.save();
@@ -218,7 +218,7 @@ export function drawCharacterSwitch(ctx: CanvasRenderingContext2D, time: number,
   ctx.translate(-360, -387);
 
   if (time >= 4_040) {
-    // 接班角色和椅子沿摸鱼退椅的同一段轨迹倒着滑回桌前。
+    // The successor character and chair slide back to the desk along the same path as the slacking-off chair pull-back, in reverse.
     drawSeated(ctx, to, facing, characterSwitchMs - time, workstation);
     ctx.restore();
     return;

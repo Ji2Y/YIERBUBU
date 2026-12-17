@@ -291,12 +291,12 @@ async function main() {
     manifest: {
       apiVersion: 1,
       id: 'example.limit',
-      name: '极限合法模型包',
+      name: 'Limit-legal model pack',
       version: '1.0.0',
       author: 'StressTester',
       members: [
-        { id: 'alpha', name: '阿尔法', model: 'characters/a.json' },
-        { id: 'beta', name: '贝塔', model: 'characters/b.json' },
+        { id: 'alpha', name: 'Alpha', model: 'characters/a.json' },
+        { id: 'beta', name: 'Beta', model: 'characters/b.json' },
       ],
     },
     models: {

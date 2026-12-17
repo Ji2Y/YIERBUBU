@@ -51,7 +51,7 @@ import {
   restReminderResponseMs, restReminderSceneOffset, restReminderTitleFrameMs,
 } from './restReminder';
 
-// 按键进度从 0 到 1。重敲时只需抬到接触点上方，不必整只爪子收回。
+// Key progress runs from 0 to 1. When re-pressing, the paw only needs to lift above the contact point, not retract fully.
 const contactProgress = 0.75;
 const repeatLiftProgress = 0.46;
 const repeatLiftSeconds = 0.065;
@@ -60,10 +60,10 @@ const keyPressSeconds = 0.098;
 const chordPressSeconds = 0.085;
 const mouseReachSeconds = 0.215;
 const fullTravelDistance = 130;
-// 悬停高度的趋近速率（每秒）与停敲后的悬停保持时长，避免单手连续敲键时另一只空闲爪反复起落抽搐。
+// Approach rate of the hover height (per second) and how long the hover holds after typing stops, so the idle paw doesn't twitch up and down while the other hand types continuously.
 const hoverRate = { raise: 14, release: 7 };
 const hoverHoldMs = 320;
-// 副键区（方向键 / 编辑区 / 小键盘）统一使用固定水平跟进位，避免同区连敲时角色随按键逐键左右挪动。
+// The secondary key area (arrows / editing block / numpad) uses one fixed horizontal follow position, so the character doesn't shift left and right key by key during repeated presses in that area.
 const sideZoneShift = 22;
 const mouseIdleDelayMs = 350;
 const activeMouseGraceMs = 120;
@@ -80,7 +80,7 @@ const fishingCycleStartMs = fishingEnterMs * fishingHandoff;
 const fishingEntryOffsetMs = 62;
 const passThroughHoverOpacity = 50;
 const passThroughHoverRecheckMs = 100;
-const restReminderAnnouncement = '休息时间到';
+const restReminderAnnouncement = 'Time for a break';
 
 type PetAction =
   | { kind: 'key' | 'backgroundKey'; code: string; down: boolean }
@@ -108,9 +108,9 @@ interface MouseButtonMotion {
 
 const mouseButtonOrder: readonly MouseButton[] = ['left', 'right', 'middle'];
 const mouseButtonLabels: Record<MouseButton, string> = {
-  left: '左键',
-  right: '右键',
-  middle: '滚轮键',
+  left: 'left button',
+  right: 'right button',
+  middle: 'wheel button',
 };
 
 function mouseButtonFromDom(button: number): MouseButton | undefined {
@@ -195,19 +195,21 @@ type IdleExit =
   | { kind: 'fishing'; at: number; elapsedMs: number }
   | { kind: 'desk'; at: number; from: DeskIdlePose; manual?: boolean };
 
+const characterNames: Record<Character, string> = { 一二: 'Yier', 布布: 'Bubu' };
+
 const idleDescriptions: Record<IdleKind, string> = {
-  fishing: '正在摸鱼',
-  phone: '正在偷偷玩手机',
-  tea: '正在喝热茶',
-  boba: '正在喝珍珠奶茶',
-  noodle: '正在吃泡面',
-  drumstick: '正在吃鸡腿',
-  cheekRub: '正在揉脸',
-  stretch: '正在伸懒腰',
-  whistle: '正在吹口哨',
-  makeup: '正在补妆',
-  nosePick: '正在抠鼻屎',
-  sleep: '正在打瞌睡',
+  fishing: 'is slacking off',
+  phone: 'is sneaking a look at the phone',
+  tea: 'is drinking hot tea',
+  boba: 'is drinking bubble tea',
+  noodle: 'is eating cup noodles',
+  drumstick: 'is eating a drumstick',
+  cheekRub: 'is rubbing cheeks',
+  stretch: 'is stretching',
+  whistle: 'is whistling',
+  makeup: 'is touching up makeup',
+  nosePick: 'is picking nose',
+  sleep: 'is dozing off',
 };
 
 function idleEnterDuration(kind: IdleKind): number {
@@ -220,7 +222,7 @@ const characters = document.querySelector<HTMLFieldSetElement>('#characters');
 const context = canvas?.getContext('2d');
 
 if (!canvas || !status || !context || !characters) {
-  throw new Error('一二和布布的画面需要 Canvas 2D、角色选择和按键状态提示。');
+  throw new Error('The Yier & Bubu scene requires Canvas 2D, a character selector and a key status indicator.');
 }
 
 void startBearScene(canvas, context, status, characters);
@@ -247,7 +249,7 @@ function updateHand(hand: HandMotion, target: HandTarget | null, seconds: number
     hand.travel = 0;
   }
 
-  // 落键前完成横移（连打快敲也在接触键帽前到位），转去拿鼠标时留出屈臂的时间。
+  // Finish the lateral shift before the key lands (even fast repeated typing arrives before touching the keycap), leaving time for the arm to bend when switching to the mouse.
   const travelSeconds = target.id === 'mouse' ? mouseReachSeconds
     : 0.028 + 0.016 * hand.keyDistance;
   hand.travel = Math.min(1, hand.travel + seconds / travelSeconds);
@@ -347,7 +349,7 @@ async function startBearScene(
     const probeCtx = probeCanvas.getContext('2d');
     if (!probeCtx) {
       probeCanvas.width = 0;
-      throw new Error('无法创建角色包试绘画布');
+      throw new Error('Unable to create the character pack test-render canvas');
     }
     try {
       probeCtx.setTransform(probeCanvas.width / scene.width, 0, 0, probeCanvas.height / scene.height, 0, 0);
@@ -399,7 +401,7 @@ async function startBearScene(
   function startPetDragging(): void {
     if (!tauri) return;
     void tauri.core.invoke('start_pet_dragging').catch((error: unknown) => {
-      console.error('拖动桌宠窗口失败', error);
+      console.error('Failed to drag the pet window', error);
     });
   }
 
@@ -466,10 +468,10 @@ async function startBearScene(
       }
       setBaseOpacity(settings.preferences.opacity);
     } catch (error) {
-      console.error('读取桌宠设置失败', error);
+      console.error('Failed to read pet settings', error);
     }
     canvas.tabIndex = 0;
-    canvas.title = '按住头顶揉一揉，按住左脸颊捏一捏，拖动身体或键盘移动桌宠，右键打开桌宠菜单';
+    canvas.title = 'Hold the head to rub it, hold the left cheek to pinch it, drag the body or keyboard to move the pet, right-click to open the pet menu';
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       resetMouseButtons();
@@ -480,8 +482,8 @@ async function startBearScene(
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
       }).catch((error: unknown) => {
-        console.error('打开桌宠菜单失败', error);
-        status.textContent = '打开桌宠菜单失败';
+        console.error('Failed to open the pet menu', error);
+        status.textContent = 'Failed to open the pet menu';
       });
     });
   } else {
@@ -781,7 +783,7 @@ async function startBearScene(
   }
 
   function pickLongIdle(now: number): IdleKind {
-    // 深夜（23:00–05:00）满 2 分钟或持续无操作满 8 分钟直接趴睡；常规时段在摸鱼与偷偷玩手机间轮换。
+    // Late at night (23:00-05:00), after 2 minutes, or after 8 minutes of inactivity, go straight to sleeping on the desk; at normal hours, alternate between slacking off and sneaking a look at the phone.
     if (isLateNight() || now - lastActivityAt >= deepSleepIdleMs) return 'sleep';
     const next: LongIdleKind = lastLongIdle
       ? (lastLongIdle === 'fishing' ? 'phone' : 'fishing')
@@ -856,7 +858,7 @@ async function startBearScene(
       const from = deskIdlePoseAt(activeIdle.kind, elapsedMs, character);
       idleExit = from ? { kind: 'desk', at: now, from, ...(manual ? { manual: true } : {}) } : null;
     }
-    const previousText = `${character}${idleDescriptions[activeIdle.kind]}`;
+    const previousText = `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
     activeIdle = null;
     pendingSleep = queueSleep;
     if (status.textContent === previousText || status.textContent === restReminderAnnouncement) status.textContent = '';
@@ -982,7 +984,7 @@ async function startBearScene(
       nativeFrameVisible = true;
     } catch (error) {
       nativeFrameEnabled = false;
-      console.error('呈现桌宠帧失败', error);
+      console.error('Failed to present the pet frame', error);
       if (nativeFrameVisible) {
         void tauri.core.invoke('present_pet_frame', new ArrayBuffer(0)).catch(console.error);
       }
@@ -1152,15 +1154,15 @@ async function startBearScene(
       canvas.setAttribute('aria-label', runtimeHost.member.name);
       return;
     }
-    const label = exitStartedAt !== null ? `${character}正在蹬桌下班`
-      : entranceStartedAt !== null ? `${character}正在从键盘后粗现`
-      : characterSwitch ? `${character}正在交接给${characterSwitch.to}`
-      : cheekPinchGesture ? `${character}正在被捏脸`
-      : activeIdle === null ? `${character}坐在键盘和鼠标前` : `${character}${idleDescriptions[activeIdle.kind]}`;
+    const label = exitStartedAt !== null ? `${characterNames[character]} is kicking off the desk to clock out`
+      : entranceStartedAt !== null ? `${characterNames[character]} is popping up from behind the keyboard`
+      : characterSwitch ? `${characterNames[character]} is handing over to ${characterNames[characterSwitch.to]}`
+      : cheekPinchGesture ? `${characterNames[character]}'s cheek is being pinched`
+      : activeIdle === null ? `${characterNames[character]} sitting at the keyboard and mouse` : `${characterNames[character]} ${idleDescriptions[activeIdle.kind]}`;
     canvas.setAttribute('aria-label', label);
   }
 
-  // 出场动画只在这里结束：播完、切换角色或窗口隐藏时。
+  // The exit animation ends only here: when it finishes, the character is switched, or the window is hidden.
   function endEntrance(now = performance.now()): void {
     if (entranceStartedAt === null) return;
     entranceStartedAt = null;
@@ -1176,9 +1178,9 @@ async function startBearScene(
       syncActiveMember(legacyCharacterToRef(character).memberId);
       characterSwitch = null;
       updateSceneLabel();
-      status.textContent = `已选择${character}`;
+      status.textContent = `Selected ${characterNames[character]}`;
     }
-    // 快速切回时先完成当前交接，再按最后一次选择继续。
+    // If switched back quickly, finish the current handoff first, then continue with the last selection.
     if (!characterSwitch && selectedCharacter !== character && !currentDeskIdleAt(now)
       && !isFishingVisible(fishingMotionAt(now))) {
       const targetMemberId = legacyCharacterToRef(selectedCharacter).memberId;
@@ -1187,12 +1189,12 @@ async function startBearScene(
         character = selectedCharacter;
         syncActiveMember(targetMemberId);
         updateSceneLabel();
-        status.textContent = `已选择${character}`;
+        status.textContent = `Selected ${characterNames[character]}`;
         return;
       }
       characterSwitch = { to: selectedCharacter, startedAt: now };
       updateSceneLabel();
-      status.textContent = `正在切换到${selectedCharacter}`;
+      status.textContent = `Switching to ${characterNames[selectedCharacter]}`;
     }
   }
 
@@ -1217,7 +1219,7 @@ async function startBearScene(
         render();
         return;
       }
-      // 移动鼠标时只记录时间，等到原来的定时器到期再按最新活动时间计算下一步。
+      // On mouse move, only record the time; compute the next step from the latest activity time when the original timer expires.
       if (now >= lastActivityAt + idleDelayMs) {
         if (actionRegistry.hasIdleActions()) startIdle(pickLongIdle(now), now);
       } else if (now >= nextShortIdleAt()) {
@@ -1342,7 +1344,7 @@ async function startBearScene(
       mouseSwing = 0;
       return null;
     }
-    // 只在切入握鼠的首帧衔接当前抬爪高度，避免过渡弧的下压量反过来拖慢进度。
+    // Only on the first frame of switching to the mouse grip, match the current paw lift height, so the press-down of the transition arc doesn't slow progress.
     if (active && left.target !== 'mouse') mouseSwing = left.pose?.swing ?? 0;
     const duration = !active && typing ? keyPressSeconds : mouseReachSeconds;
     const step = immediate ? 1 : seconds / duration;
@@ -1363,7 +1365,7 @@ async function startBearScene(
 
   function keyTarget(side: Hand, motion: KeyMotion | null): HandTarget | null {
     const { devicesFacePet, keyboardLayout } = workstation;
-    // 空闲爪保持稳定悬停，不再随另一只手的按键深度上下抖动；握鼠标时右爪随身体前倾搭在键盘后沿。
+    // The idle paw hovers steadily instead of bobbing with the other hand's key depth; while gripping the mouse, the right paw leans with the body onto the keyboard's back edge.
     const brace = side === 'right' && left.pose ? (left.pose.mouseGrip ?? 0) * left.pose.swing : 0;
     const hover = Math.max(0.78 * typingReady, 0.70 * brace);
     if (!motion) {
@@ -1373,7 +1375,7 @@ async function startBearScene(
     const depth = pressDepthAt(motion.progress);
     let aim: { x: number; y: number } = keyPoint(motion.key, depth, devicesFacePet, keyboardLayout);
     const swing = Math.min(1, motion.progress / contactProgress);
-    // 抬爪时尽早给另一爪让位，落爪时提前对准键帽，避免连敲 G、H 时挤在一起。
+    // Make room for the other paw early when lifting, and line up with the keycap early when landing, so G and H pressed in quick succession don't collide.
     const travel = motion.holds > 0 || motion.completingTap ? hover : typingReady;
     if (swing < travel) {
       const home = typingHover(side, typingOffset.x, brace);
@@ -1394,7 +1396,7 @@ async function startBearScene(
         (rightKey && !isMainTypingKey(rightKey.key)) || (leftKey && !isMainTypingKey(leftKey.key)) ? 'side'
         : leftKey || rightKey ? 'main'
         : typingZoneUntil > now ? typingZone : null;
-      // 主打字区与副键区（方向键/编辑区/小键盘）各固定一个坐姿中心，同区内单手或双手连续打字不再左右来回挪动。
+      // The main typing area and the secondary key area (arrows / editing block / numpad) each have a fixed sitting center, so one-handed or two-handed typing within an area no longer sways side to side.
       if (activeZone === 'main') {
         homeShift = typingShiftFor(keyboardLayout, devicesFacePet);
       } else if (activeZone === 'side') {
@@ -1424,7 +1426,7 @@ async function startBearScene(
     let activeKey: KeyPlacement | undefined;
     depths.clear();
     for (const [key, motion] of motions) {
-      // 左右以画面为准。正在握/动鼠标时左爪留在鼠标上，由右爪接管按键，避免鼠标凭空移动或无法同时操作。
+      // Left and right follow the screen. While gripping or moving the mouse, the left paw stays on it and the right paw takes over the keys, so the mouse never moves by itself or becomes impossible to operate together.
       if (mouseActive || keyPosition(key, workstation.devicesFacePet).hand === 'right') {
         rightKey = motion;
       } else if (needsPaw(motion) || left.target === key) {
@@ -1434,7 +1436,7 @@ async function startBearScene(
       const depth = pressDepthAt(motion.progress);
       if (depth > 0) depths.set(key, depth);
     }
-    // 松键回弹时保持原朝向，避免在连续敲键之间闪回左侧。
+    // On key release, keep the original facing to avoid flicking back to the left between consecutive key presses.
     if (activeKey || motions.size === 0) gazeKey = activeKey;
 
     const now = performance.now();
@@ -1442,13 +1444,13 @@ async function startBearScene(
     const rate = readyGoal ? hoverRate.raise : hoverRate.release;
     typingReady = approach(typingReady, readyGoal, immediate ? 1 : 1 - Math.exp(-rate * seconds), 0.008);
 
-    // 先更新身体侧移再算两爪目标，消除空闲爪悬停坐标落后一帧产生的微抖。
+    // Update the body's lateral shift before computing both paw targets, removing the slight jitter from idle paw hover coordinates lagging one frame.
     const bodyMoving = updateTypingPose(leftKey, rightKey, mouseActive, seconds, immediate);
     let grip: HandTarget | null = null;
     if (leftKey) mouseSwing = 0;
     else grip = mouseTarget(mouseActive, !!rightKey, seconds, immediate);
     const mouseMoving = grip !== null && mouseSwing !== (mouseActive ? 1 : 0);
-    // 右爪的支撑高度取决于本帧左爪的握鼠进度，先更新左爪。
+    // The right paw's support height depends on this frame's left paw mouse-grip progress, so update the left paw first.
     const leftMoving = updateHand(left, grip ?? keyTarget('left', leftKey), seconds);
     const rightMoving = updateHand(right, keyTarget('right', rightKey), seconds);
     return leftMoving || rightMoving || mouseMoving || bodyMoving || typingReady !== readyGoal;
@@ -1473,7 +1475,7 @@ async function startBearScene(
     const pinchDragBlend = immediate ? 1 : 1 - Math.exp(-(cheekPinchGesture ? 24 : 20) * seconds);
     cheekPinch.x = approach(cheekPinch.x, pinchX, pinchDragBlend, 0.1);
     cheekPinch.y = approach(cheekPinch.y, pinchY, pinchDragBlend, 0.1);
-    // 松手时先让脸颊顺着回弹落回第 0 帧，再平滑收回待机姿态。
+    // On release, let the cheek rebound to frame 0 first, then smoothly return to the idle pose.
     const settledToRest = cheekPinchGesture !== null || Math.hypot(cheekPinch.x, cheekPinch.y) < 10;
     const pinchAmountBlend = immediate ? 1 : 1 - Math.exp(-(cheekPinchGesture ? 14 : 13) * seconds);
     if (settledToRest) cheekPinch.amount = approach(cheekPinch.amount, pinchAmount, pinchAmountBlend, 0.005);
@@ -1485,18 +1487,18 @@ async function startBearScene(
 
   function updateKeyMotions(seconds: number): boolean {
     let keysMoving = false;
-    // 单敲留出抬腕的时间，多键同按时沿用较短的落键时长，让两爪能同时按实。
+    // A single tap leaves time to lift the wrist; with several keys pressed together, use the shorter press duration so both paws can press fully at once.
     const pressSeconds = inputs.size > 1 ? chordPressSeconds : keyPressSeconds;
     const releaseSeconds = motions.size > 1 ? keyPressSeconds : keyReleaseSeconds;
     for (const [key, motion] of motions) {
       const held = motion.holds > 0 ? 1 : 0;
-      // 即使在首帧前松手，短敲也会先碰一次键帽，再开始回弹。
+      // Even if released before the first frame, a short tap touches the keycap once before rebounding.
       if (motion.lifting) {
-        // 重敲同一个键时先离开键面，再落下第二拍。
+        // When re-pressing the same key, leave the key surface first, then land the second beat.
         motion.progress = Math.max(repeatLiftProgress, motion.progress - seconds / repeatLiftSeconds);
         motion.lifting = motion.progress > repeatLiftProgress;
       } else if (motion.completingTap || held) {
-        // 轻点已经松开时，让剩下的落爪动作加快，在下一键前完成这一拍。
+        // If a light tap has already been released, speed up the remaining landing motion to finish this beat before the next key.
         const speed = held ? 1 : 1 + 4 * motion.progress;
         motion.progress = Math.min(1, motion.progress + speed * seconds / pressSeconds);
         if (motion.progress === 1) motion.completingTap = false;
@@ -1600,7 +1602,7 @@ async function startBearScene(
   }
 
   function updateInput(motion: KeyMotion): void {
-    status.textContent = `${character}${motion.holds > 0 ? '按下' : '松开'} ${motion.key.label} 键`;
+    status.textContent = `${characterNames[character]} ${motion.holds > 0 ? 'pressed' : 'released'} ${motion.key.label}`;
     scheduleMotion();
   }
 
@@ -1670,7 +1672,7 @@ async function startBearScene(
       if (fromKeyboard) scheduleMotion();
       return;
     }
-    // 鼠标已经停下后再敲键，及时收回鼠标爪恢复双手打字；若正在同步晃动鼠标则保留握鼠。
+    // Once the mouse has stopped, a key press quickly retracts the mouse paw to resume two-handed typing; if the mouse is still being shaken in sync, keep the mouse grip.
     if (mouseIdleTimer !== undefined && !hasHeldMouseButton() && performance.now() - lastMouseMoveAt > activeMouseGraceMs) {
       resetPointer();
     }
@@ -1758,7 +1760,7 @@ async function startBearScene(
         if (!fishingFrameVisible && !characterSwitch && entranceStartedAt === null && exitStartedAt === null) {
           addMouseClickEffect(mouseClickEffects, button, mouse, workstation.devicesFacePet, performance.now());
         }
-        status.textContent = `${character}点击鼠标${mouseButtonLabels[button]}`;
+        status.textContent = `${characterNames[character]} clicked the mouse ${mouseButtonLabels[button]}`;
       }
       scheduleMotion();
       return;
@@ -1776,7 +1778,7 @@ async function startBearScene(
     const previousX = mouse.x;
     const previousY = mouse.y;
     if (wasIdle) clearTypingIdle();
-    // 换算桌面上的相对位移，在键盘左侧给鼠标留一小块活动范围；键鼠反向时轨迹同步旋转 180°。
+    // Convert to relative desktop displacement, leaving a small range of motion for the mouse to the left of the keyboard; with reversed keyboard & mouse, the trajectory rotates 180 degrees too.
     const home = mouseHomeFor(workstation.keyboardLayout);
     const direction = workstation.devicesFacePet ? -1 : 1;
     const dx = direction * deltaX * mouseScaleX;
@@ -1900,7 +1902,7 @@ async function startBearScene(
     const box = sample.bounds;
     const dx = (sample.clientX - box.left) * scene.width / box.width - gesture.start.x;
     const dy = (sample.clientY - box.top) * scene.height / box.height - gesture.start.y;
-    // 保留鼠标移动方向，限制拖出头部后颈部的摆幅。
+    // Keep the mouse movement direction and limit the neck swing once dragged out of the head.
     const scale = Math.max(1, Math.hypot(dx, dy) / headRubRadius);
     const x = dx / scale;
     const y = dy / scale;
@@ -1943,7 +1945,7 @@ async function startBearScene(
       cheekPinchGesture = null;
       if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
       canvas.classList.remove('head-rubbing');
-      if (status.textContent === `正在捏${character}的脸`) status.textContent = '';
+      if (status.textContent === `Pinching ${characterNames[character]}'s cheek`) status.textContent = '';
     }
     if (immediate) {
       const wasActive = cheekPinch.amount > 0;
@@ -2065,7 +2067,7 @@ async function startBearScene(
         clearMouseClickEffects(80);
         canvas.classList.remove('head-rub-hover');
         canvas.classList.add('head-rubbing');
-        status.textContent = `正在捏${character}的脸`;
+        status.textContent = `Pinching ${characterNames[character]}'s cheek`;
         updateSceneLabel();
         scheduleMotion();
       } else if (event.isPrimary && event.pointerType === 'mouse' && canRub && isOnHead(point)) {
@@ -2077,7 +2079,7 @@ async function startBearScene(
         clearMouseClickEffects(80);
         canvas.classList.remove('head-rub-hover');
         canvas.classList.add('head-rubbing');
-        status.textContent = `正在揉${character}的头`;
+        status.textContent = `Rubbing ${characterNames[character]}'s head`;
         scheduleMotion();
       } else if (event.isPrimary) {
         resetMouseButtons();
@@ -2105,7 +2107,7 @@ async function startBearScene(
     }
     release(`pointer:${event.pointerId}`);
     if (!nativeMouse && event.pointerType === 'mouse') {
-      // 指针取消时不一定带有具体键号，结束整次握鼠动作。
+      // A pointer cancel doesn't always carry a specific button, so end the whole mouse-grip action.
       if (event.type === 'pointercancel') {
         resetPointer();
         resetMouseButtons();
@@ -2144,7 +2146,7 @@ async function startBearScene(
 
   function clearInput(cancelGestures: boolean, resetNativeMouse: boolean): void {
     if (cancelGestures) finishVectorGesture(true);
-    // 失焦或进入独占动作时清空输入来源，避免按键一直停在按下的状态。
+    // On blur or when entering an exclusive action, clear the input sources so keys don't stay stuck in the pressed state.
     inputs.clear();
     motions.clear();
     typingStartedAt = -Infinity;
@@ -2183,7 +2185,7 @@ async function startBearScene(
         const builtinRt = createBuiltinPackRuntime();
         return builtinRt;
       }
-      if (!tauri) throw new Error('浏览器演示模式不支持加载外置角色包');
+      if (!tauri) throw new Error('Browser demo mode does not support loading external character packs');
       const payload = await tauri.core.invoke<ValidatedPackPayload>('load_character_pack', {
         packId: selection.packId,
       });
@@ -2338,7 +2340,7 @@ async function startBearScene(
       } else if (payload.kind === 'key' || payload.kind === 'backgroundKey') {
         const source = `background:${payload.code}`;
         if (!payload.down) {
-          // 松开前可能已经把焦点切回桌宠。
+          // Focus may have returned to the pet before release.
           release(source);
         } else if (payload.kind === 'backgroundKey' || !document.hasFocus()) {
           const key = keyForCode(payload.code, workstation.keyboardLayout);
