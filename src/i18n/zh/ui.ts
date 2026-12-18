@@ -45,8 +45,9 @@ export const ui: Record<string, string> = {
   'Remind at the set interval; the timer keeps running while slacking off.': '按设定间隔提醒，摸鱼时继续计时。',
   'Camera Presence': '摄像头感知',
   'Notice me with the camera': '用摄像头感知我是否在场',
-  'When you step away, they stop copying your typing and slack off, then nap. A nap only ends when you click the pet, not when you type. Eat or drink on camera and they snack with you. Video is analysed on this device only and never saved.':
-    '你离开座位后，它们会停止模仿你打字，开始摸鱼，随后打瞌睡。打瞌睡只能点击桌宠唤醒，打字不会叫醒它们。你在镜头前吃东西或喝东西时，它们也会陪你一起吃。视频仅在本机分析，绝不保存。',
+  'They copy you: while you type they type, when you procrastinate or pick up your phone they slack off, and when you eat or drink they snack too. If you leave or doze off they nap, and only a click on the pet wakes that nap. Typing always counts as being here. Video is analysed on this device only and never saved.': '它们会模仿你：你打字它们也打字，你摸鱼或拿起手机它们也偷懒，你吃东西、喝东西它们也跟着吃喝。你离开或睡着时它们会打盹，这时只有点一下桌宠才能叫醒。只要你在敲键盘或动鼠标，就算你在场。视频只在本机分析，绝不保存。',
+  'Camera sees: {summary}': '摄像头看到：{summary}',
+  'The camera is on but no new frames arrive.': '摄像头已开启，但没有收到新的画面。',
   'External Character Packs': '外置角色包',
   'Switch to Built-in': '切回内置',
   'Import .ybpack': '导入 .ybpack',

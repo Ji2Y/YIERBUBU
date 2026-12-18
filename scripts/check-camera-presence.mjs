@@ -91,7 +91,7 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   assert.equal(tracker.push({ at: 3_000, faces: [], objects: [cupAtMouth] }).activity, null);
 }
 
-// Dozing off: eyes closed for 8 s at the desk; head on the desk keeps it; open eyes twice wake.
+// Dozing off: eyes closed for 10 s with no input; head on the desk keeps it; open eyes twice wake.
 {
   const tracker = new PresenceTracker();
   tracker.reset(0);
@@ -101,29 +101,132 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   assert.equal(update.asleep, false);
   update = tracker.push({ at: 5_000, faces: [{ ...face, eyesClosed: 0.45 }], objects: [] });
   assert.equal(update.asleep, false, 'half-closed keeps counting but is not asleep yet');
-  update = tracker.push({ at: 8_999, faces: [closed], objects: [] });
-  assert.equal(update.asleep, false, 'not before 8 s');
-  update = tracker.push({ at: 9_000, faces: [closed], objects: [] });
+  update = tracker.push({ at: 10_999, faces: [closed], objects: [] });
+  assert.equal(update.asleep, false, 'not before 10 s');
+  update = tracker.push({ at: 11_000, faces: [closed], objects: [] });
   assert.deepEqual([update.asleep, update.asleepChanged], [true, true]);
-  update = tracker.push({ at: 10_000, faces: [], objects: [person] });
+  update = tracker.push({ at: 12_000, faces: [], objects: [person] });
   assert.deepEqual([update.present, update.asleep], [true, true], 'head down on the desk');
-  update = tracker.push({ at: 11_000, faces: [closed], objects: [cupAtMouth] });
+  update = tracker.push({ at: 13_000, faces: [closed], objects: [cupAtMouth] });
   assert.equal(update.activity, null, 'no snacking while asleep');
-  update = tracker.push({ at: 12_000, faces: [open], objects: [] });
+  update = tracker.push({ at: 14_000, faces: [open], objects: [] });
   assert.equal(update.asleep, true, 'one open-eyed sample (a blink) is not enough');
-  update = tracker.push({ at: 13_000, faces: [open], objects: [] });
-  assert.deepEqual([update.asleep, update.asleepChanged], [false, true]);
-  // A normal blink never counts.
-  tracker.push({ at: 14_000, faces: [closed], objects: [] });
   update = tracker.push({ at: 15_000, faces: [open], objects: [] });
-  for (let at = 16_000; at < 30_000; at += 1_000) update = tracker.push({ at, faces: [open], objects: [] });
-  assert.equal(update.asleep, false);
+  assert.deepEqual([update.asleep, update.asleepChanged], [false, true]);
   // Leaving the desk clears "asleep".
   tracker.push({ at: 31_000, faces: [closed], objects: [] });
-  tracker.push({ at: 40_000, faces: [closed], objects: [] });
+  tracker.push({ at: 42_000, faces: [closed], objects: [] });
   assert.equal(tracker.asleep, true);
-  for (let at = 41_000; at <= 54_000; at += 1_000) update = tracker.push({ at, faces: [], objects: [] });
+  for (let at = 43_000; at <= 56_000; at += 1_000) update = tracker.push({ at, faces: [], objects: [] });
   assert.deepEqual([update.present, update.asleep], [false, false]);
+}
+
+// Input beats the camera: typing means present and awake. Looking down at the keys (eyes read
+// as closed) while typing never becomes "asleep".
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  for (let at = 1_000; at <= 14_000; at += 1_000) tracker.push({ at, faces: [], objects: [] });
+  assert.equal(tracker.present, false, 'camera sees nobody');
+  let update = tracker.noteInput(14_500);
+  assert.deepEqual([update.present, update.changed], [true, true], 'a keypress brings the owner back');
+  const typingLookingDown = { ...face, eyesClosed: 0.7, lookingDown: 0.8 };
+  for (let at = 15_000; at <= 40_000; at += 1_000) {
+    if (at % 3_000 === 0) tracker.noteInput(at);
+    update = tracker.push({ at, faces: [typingLookingDown], objects: [] });
+    assert.equal(update.asleep, false, `typing at ${at} is not sleeping`);
+    assert.equal(update.onPhone, false, `typing at ${at} is not phone time`);
+  }
+  // Stop typing and keep the eyes shut: asleep once 30 s passed since the last key and 10 s of closed eyes.
+  for (let at = 41_000; at <= 70_000; at += 1_000) update = tracker.push({ at, faces: [{ ...face, eyesClosed: 0.8 }], objects: [] });
+  assert.equal(update.asleep, true);
+  update = tracker.noteInput(70_500);
+  assert.deepEqual([update.asleep, update.asleepChanged], [false, true], 'a keypress wakes the owner');
+}
+
+// Phone: a phone in view (or eyes down) for 3 of 4 samples, with no input for 5 s.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const phone = { label: 'cell phone', score: 0.6, box: { x: 0.4, y: 0.6, w: 0.15, h: 0.2 } };
+  tracker.noteInput(500);
+  let update;
+  for (const at of [1_000, 2_000, 3_000, 4_000]) {
+    update = tracker.push({ at, faces: [face], objects: [phone] });
+    assert.equal(update.onPhone, false, 'still within 5 s of typing');
+  }
+  update = tracker.push({ at: 6_000, faces: [face], objects: [phone] });
+  assert.deepEqual([update.onPhone, update.onPhoneChanged], [true, true]);
+  update = tracker.push({ at: 7_000, faces: [{ ...face, lookingDown: 0.7 }], objects: null });
+  assert.equal(update.onPhone, true, 'eyes down keeps it');
+  tracker.push({ at: 8_000, faces: [face], objects: [] });
+  update = tracker.push({ at: 9_000, faces: [face], objects: [] });
+  assert.equal(update.onPhone, true, 'one quiet sample is not enough to stop');
+  update = tracker.push({ at: 10_000, faces: [face], objects: [] });
+  assert.deepEqual([update.onPhone, update.onPhoneChanged], [false, true]);
+  for (const at of [11_000, 12_000, 13_000]) tracker.push({ at, faces: [face], objects: [phone] });
+  assert.equal(tracker.onPhone, true);
+  update = tracker.noteInput(13_500);
+  assert.deepEqual([update.onPhone, update.onPhoneChanged], [false, true], 'typing ends phone time');
+}
+
+// Hands: a glass of water the detector barely sees, held at the lips → drinking.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const handAtLips = { points: [{ x: 0.5, y: 0.47 }, { x: 0.52, y: 0.55 }, { x: 0.47, y: 0.6 }] };
+  const glass = { label: 'wine glass', score: 0.18, box: { x: 0.44, y: 0.38, w: 0.1, h: 0.2 } };
+  tracker.push({ at: 1_000, faces: [face], objects: [glass], hands: [handAtLips] });
+  const update = tracker.push({ at: 2_000, faces: [face], objects: [glass], hands: [handAtLips] });
+  assert.deepEqual(update.activity, { kind: 'drinking', label: 'wine glass' });
+  // The same weak glass on the desk with no hand at the mouth is ignored.
+  const other = new PresenceTracker();
+  other.reset(0);
+  other.push({ at: 1_000, faces: [face], objects: [{ ...glass, box: cupOnDesk.box }], hands: [] });
+  assert.equal(other.push({ at: 2_000, faces: [face], objects: [{ ...glass, box: cupOnDesk.box }], hands: [] }).activity, null);
+}
+
+// Hands: nothing recognisable, head tilted back with a hand at the lips → drinking ("drink").
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const level = { ...face, noseDrop: 0.2 };
+  const tilted = { ...face, noseDrop: 0.12 };
+  const handAtLips = { points: [{ x: 0.5, y: 0.47 }] };
+  for (let at = 1_000; at <= 5_000; at += 1_000) tracker.push({ at, faces: [level], objects: [], hands: [] });
+  tracker.push({ at: 6_000, faces: [tilted], objects: [], hands: [handAtLips] });
+  const update = tracker.push({ at: 7_000, faces: [tilted], objects: [], hands: [handAtLips] });
+  assert.deepEqual(update.activity, { kind: 'drinking', label: 'drink' });
+}
+
+// Hands: repeated hand-to-mouth (chips, fruit) → eating; a chin resting on a hand → nothing.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const handAtLips = { points: [{ x: 0.5, y: 0.47 }] };
+  const handDown = { points: [{ x: 0.5, y: 0.9 }] };
+  const sequence = [handAtLips, handDown, handAtLips, handAtLips, handDown, handAtLips];
+  let update;
+  const sightings = [];
+  sequence.forEach((hand, index) => {
+    update = tracker.push({ at: 1_000 * (index + 1), faces: [face], objects: [], hands: [hand] });
+    if (update.activity) sightings.push(update.activity);
+  });
+  assert.ok(sightings.some(activity => activity.kind === 'eating' && activity.label === 'food'), JSON.stringify(sightings));
+
+  const chin = new PresenceTracker();
+  chin.reset(0);
+  // Under the chin: the face box bottom is 0.55; the lips are at 0.47.
+  const handUnderChin = { points: [{ x: 0.5, y: 0.6 }, { x: 0.45, y: 0.66 }] };
+  for (let at = 1_000; at <= 20_000; at += 1_000) {
+    assert.equal(chin.push({ at, faces: [face], objects: [], hands: [handUnderChin] }).activity, null);
+  }
+  // A hand resting at the mouth for a long time is one movement, not eating.
+  const resting = new PresenceTracker();
+  resting.reset(0);
+  for (let at = 1_000; at <= 20_000; at += 1_000) {
+    assert.equal(resting.push({ at, faces: [face], objects: [], hands: [handAtLips] }).activity, null);
+  }
 }
 
 console.log('camera presence checks passed');

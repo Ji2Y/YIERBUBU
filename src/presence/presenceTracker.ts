@@ -1,6 +1,11 @@
 // Pure presence/activity logic for the camera feature. It knows nothing about the camera or
-// MediaPipe: it receives detections per sample and decides whether the owner is at the desk,
-// whether they have dozed off, and whether they are eating or drinking. Kept separate so it can be tested without a camera.
+// MediaPipe: it receives detections per sample (plus "the owner just typed / moved the mouse")
+// and decides what the owner is up to, so the pet can copy it:
+//   present / away, dozed off, on their phone, eating, drinking.
+// Kept separate so it can be tested without a camera.
+//
+// Ground rule: keyboard & mouse input is proof the owner is here and awake. The camera can be
+// wrong (bad light, looking down at the keys reads as "eyes closed"), input cannot.
 
 /** A rectangle in normalized frame coordinates (0..1). */
 export interface Box {
@@ -10,12 +15,29 @@ export interface Box {
   h: number;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
 export interface FaceObservation {
   box: Box;
   /** Mouth centre, normalized. */
-  mouth?: { x: number; y: number };
+  mouth?: Point;
   /** How closed the eyes are, 0 (open) … 1 (closed): mean of the two eye-blink blendshapes. */
   eyesClosed?: number;
+  /** How far the eyes look down, 0 … 1: mean of the two eye-look-down blendshapes. */
+  lookingDown?: number;
+  /**
+   * Head pitch proxy: (nose tip y − eye line y) / face height. It drops when the head tilts
+   * back (as when drinking from a glass or bottle).
+   */
+  noseDrop?: number;
+}
+
+export interface HandObservation {
+  /** A few landmarks per hand (wrist, knuckles, fingertips), normalized. */
+  points: readonly Point[];
 }
 
 export interface ObjectObservation {
@@ -29,34 +51,38 @@ export interface PresenceSample {
   faces: readonly FaceObservation[];
   /** `null` when the object detector was skipped for this sample. */
   objects: readonly ObjectObservation[] | null;
+  /** `null`/absent when hand tracking was skipped for this sample. */
+  hands?: readonly HandObservation[] | null;
 }
 
 export type OwnerActivity = 'eating' | 'drinking';
 
 export interface ActivitySighting {
   kind: OwnerActivity;
-  /** COCO label that triggered it, e.g. "cup" or "sandwich". */
+  /** What gave it away: a COCO label ("cup", "sandwich"…), or "drink" / "food" from hand & head motion. */
   label: string;
 }
 
 export interface PresenceUpdate {
   present: boolean;
-  /** True when `present` flipped on this sample. */
+  /** True when `present` flipped on this update. */
   changed: boolean;
-  /** The owner is at the desk with their eyes closed (dozed off). */
+  /** The owner is at the desk with their eyes closed for a while, and not typing (dozed off). */
   asleep: boolean;
-  /** True when `asleep` flipped on this sample. */
   asleepChanged: boolean;
+  /** The owner is looking at their phone and not typing. */
+  onPhone: boolean;
+  onPhoneChanged: boolean;
   /** Confirmed eating/drinking on this sample, if any. */
   activity: ActivitySighting | null;
 }
 
 export interface PresenceTrackerOptions {
-  /** How long without any sign of the owner before they count as away. */
+  /** How long without any sign of the owner (camera or input) before they count as away. */
   awayAfterMs?: number;
   /** Consecutive samples with the owner in view needed to count as back. */
   returnSamples?: number;
-  /** How long the eyes must stay closed before the owner counts as asleep. */
+  /** How long the eyes must stay closed (without any input) before the owner counts as asleep. */
   asleepAfterMs?: number;
 }
 
@@ -65,22 +91,38 @@ const eatLabels = new Set([
   'bowl', 'fork', 'spoon', 'banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot',
   'hot dog', 'pizza', 'donut', 'cake',
 ]);
+const phoneLabel = 'cell phone';
 
 /** Labels the object detector needs to report for this tracker. */
-export const trackedObjectLabels: readonly string[] = ['person', ...drinkLabels, ...eatLabels];
+export const trackedObjectLabels: readonly string[] = ['person', phoneLabel, ...drinkLabels, ...eatLabels];
 
 const personMinScore = 0.5;
 const personMinArea = 0.05;
 const objectMinScore = 0.3;
+// A glass of water is hard to recognise: accept weak detections when a hand is at the mouth.
+const heldObjectMinScore = 0.15;
 const mouthOverlapMin = 0.25;
 const faceMemoryMs = 3_000;
 const activityWindow = 3;
 const activityConfirmations = 2;
+// Repeated hand-to-mouth movements without a recognisable drink count as eating (chips, fruit…).
+const biteWindowMs = 20_000;
+const bitesForEating = 2;
+// Head tilted back by this much (noseDrop below the owner's usual value) while the hand is at the mouth = drinking.
+const drinkTiltMin = 0.04;
+
 const eyesClosedMin = 0.5;
 const eyesOpenMax = 0.35;
 const wakeSamples = 2;
-// While asleep the face may slip out of view (head on the desk); keep "asleep" for this long.
-const asleepFaceMemoryMs = 30_000;
+// Looking down at the keys reads as "eyes closed": only count sleep with no input for this long.
+const asleepQuietMs = 30_000;
+
+const phoneScoreMin = 0.35;
+const lookingDownMin = 0.55;
+const phoneWindow = 4;
+const phoneConfirmations = 3;
+// Glancing at a phone between keystrokes is not procrastinating.
+const phoneQuietMs = 5_000;
 
 function area(box: Box): number {
   return Math.max(0, box.w) * Math.max(0, box.h);
@@ -97,11 +139,31 @@ export function overlapRatio(inner: Box, outer: Box): number {
   return ((x1 - x0) * (y1 - y0)) / innerArea;
 }
 
+function contains(box: Box, point: Point): boolean {
+  return point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
+}
+
+function boxOfPoints(points: readonly Point[]): Box | null {
+  if (!points.length) return null;
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
 /** The area around the mouth where a cup or food has to be to count as eating/drinking. */
 export function mouthRegion(face: FaceObservation): Box {
   const { box } = face;
   const mouth = face.mouth ?? { x: box.x + box.w / 2, y: box.y + box.h * 0.75 };
   return { x: mouth.x - box.w * 0.9, y: mouth.y - box.h * 0.5, w: box.w * 1.8, h: box.h * 1.2 };
+}
+
+/** Tighter area: a hand (or what it holds) right at the lips. Below the chin (chin resting on a hand) is outside. */
+function lipsRegion(face: FaceObservation): Box {
+  const { box } = face;
+  const mouth = face.mouth ?? { x: box.x + box.w / 2, y: box.y + box.h * 0.75 };
+  return { x: mouth.x - box.w * 0.45, y: mouth.y - box.h * 0.3, w: box.w * 0.9, h: box.h * 0.45 };
 }
 
 function activityForLabel(label: string): OwnerActivity | null {
@@ -112,38 +174,63 @@ function activityForLabel(label: string): OwnerActivity | null {
 
 export class PresenceTracker {
   present = true;
+  asleep = false;
+  onPhone = false;
   private readonly awayAfterMs: number;
   private readonly returnSamples: number;
+  private readonly asleepAfterMs: number;
   private lastSeenAt: number | null = null;
+  private lastInputAt = -Infinity;
   private seenStreak = 0;
   private lastFace: { face: FaceObservation; at: number } | null = null;
   private recentActivity: (ActivitySighting | null)[] = [];
-  asleep = false;
-  private readonly asleepAfterMs: number;
   private eyesClosedSince: number | null = null;
   private eyesOpenStreak = 0;
-  private lastClosedFaceAt: number | null = null;
+  private recentPhone: boolean[] = [];
+  private noseDropBaseline: number | null = null;
+  private handWasAtMouth = false;
+  private bites: number[] = [];
 
   constructor(options: PresenceTrackerOptions = {}) {
     this.awayAfterMs = options.awayAfterMs ?? 12_000;
     this.returnSamples = options.returnSamples ?? 2;
-    this.asleepAfterMs = options.asleepAfterMs ?? 8_000;
+    this.asleepAfterMs = options.asleepAfterMs ?? 10_000;
   }
 
   /** Forget history, e.g. after the camera restarts. The owner is assumed present. */
   reset(at: number): void {
     this.present = true;
+    this.asleep = false;
+    this.onPhone = false;
     this.lastSeenAt = at;
     this.seenStreak = 0;
     this.lastFace = null;
     this.recentActivity = [];
-    this.asleep = false;
     this.eyesClosedSince = null;
     this.eyesOpenStreak = 0;
-    this.lastClosedFaceAt = null;
+    this.recentPhone = [];
+    this.handWasAtMouth = false;
+    this.bites = [];
+  }
+
+  /**
+   * The owner typed or moved the mouse: they are here, awake and not on their phone, whatever
+   * the camera thinks.
+   */
+  noteInput(at: number): PresenceUpdate {
+    const before = { present: this.present, asleep: this.asleep, onPhone: this.onPhone };
+    this.lastInputAt = at;
+    this.lastSeenAt = at;
+    this.present = true;
+    this.asleep = false;
+    this.onPhone = false;
+    this.eyesClosedSince = null;
+    this.recentPhone = [];
+    return this.result(before, null);
   }
 
   push(sample: PresenceSample): PresenceUpdate {
+    const before = { present: this.present, asleep: this.asleep, onPhone: this.onPhone };
     if (this.lastSeenAt === null) this.lastSeenAt = sample.at;
     const face = sample.faces.reduce<FaceObservation | null>(
       (best, next) => (!best || area(next.box) > area(best.box) ? next : best), null);
@@ -153,7 +240,6 @@ export class PresenceTracker {
       && object.score >= personMinScore && area(object.box) >= personMinArea) ?? null;
     const seen = Boolean(face || person);
 
-    const before = this.present;
     if (seen) {
       this.lastSeenAt = sample.at;
       this.seenStreak += 1;
@@ -163,9 +249,13 @@ export class PresenceTracker {
       if (this.present && sample.at - this.lastSeenAt >= this.awayAfterMs) this.present = false;
     }
 
+    const quietMs = sample.at - this.lastInputAt;
+    this.updateSleep(sample.at, face, quietMs);
+    this.updatePhone(sample, face, quietMs);
+
     let activity: ActivitySighting | null = null;
-    if (sample.objects) {
-      const sighting = this.present ? this.findActivity(sample, person?.box ?? null) : null;
+    if (sample.objects || sample.hands) {
+      const sighting = this.present && !this.asleep ? this.findActivity(sample, face, person?.box ?? null) : null;
       this.recentActivity.push(sighting);
       if (this.recentActivity.length > activityWindow) this.recentActivity.shift();
       if (sighting) {
@@ -173,21 +263,23 @@ export class PresenceTracker {
         if (matches >= activityConfirmations) activity = sighting;
       }
     }
-    if (!this.present) this.recentActivity = [];
+    if (!this.present) {
+      this.recentActivity = [];
+      this.bites = [];
+    }
+    return this.result(before, activity);
+  }
 
-    const wasAsleep = this.asleep;
-    this.updateSleep(sample.at, face, seen);
-    // Someone asleep at the desk is not eating or drinking.
-    if (this.asleep) activity = null;
-
+  private result(before: { present: boolean; asleep: boolean; onPhone: boolean }, activity: ActivitySighting | null): PresenceUpdate {
     return {
-      present: this.present, changed: before !== this.present,
-      asleep: this.asleep, asleepChanged: wasAsleep !== this.asleep,
+      present: this.present, changed: before.present !== this.present,
+      asleep: this.asleep, asleepChanged: before.asleep !== this.asleep,
+      onPhone: this.onPhone, onPhoneChanged: before.onPhone !== this.onPhone,
       activity,
     };
   }
 
-  private updateSleep(at: number, face: FaceObservation | null, seen: boolean): void {
+  private updateSleep(at: number, face: FaceObservation | null, quietMs: number): void {
     if (!this.present) {
       this.asleep = false;
       this.eyesClosedSince = null;
@@ -197,38 +289,77 @@ export class PresenceTracker {
     const closed = face?.eyesClosed;
     if (closed !== undefined && closed >= eyesClosedMin) {
       this.eyesClosedSince ??= at;
-      this.lastClosedFaceAt = at;
       this.eyesOpenStreak = 0;
-      if (!this.asleep && at - this.eyesClosedSince >= this.asleepAfterMs) this.asleep = true;
-      return;
-    }
-    if (closed !== undefined && closed <= eyesOpenMax) {
+      if (!this.asleep && at - this.eyesClosedSince >= this.asleepAfterMs && quietMs >= asleepQuietMs) {
+        this.asleep = true;
+      }
+    } else if (closed !== undefined && closed <= eyesOpenMax) {
       this.eyesClosedSince = null;
       this.eyesOpenStreak += 1;
       if (this.asleep && this.eyesOpenStreak >= wakeSamples) this.asleep = false;
-      return;
     }
-    // No face, or eyes half closed: keep the current state, but a long-lost face ends "asleep"
-    // only once nobody is seen at all (handled by `present`) or the face returns with open eyes.
-    if (!face && this.eyesClosedSince !== null && seen
-      && this.lastClosedFaceAt !== null && at - this.lastClosedFaceAt > asleepFaceMemoryMs && !this.asleep) {
-      this.eyesClosedSince = null;
-    }
+    // No face (head down on the desk) or half-closed eyes: keep the current state.
   }
 
-  private findActivity(sample: PresenceSample, personBox: Box | null): ActivitySighting | null {
-    const recentFace = this.lastFace && sample.at - this.lastFace.at <= faceMemoryMs ? this.lastFace.face : null;
+  private updatePhone(sample: PresenceSample, face: FaceObservation | null, quietMs: number): void {
+    if (!this.present || this.asleep) {
+      this.onPhone = false;
+      this.recentPhone = [];
+      return;
+    }
+    const phoneInView = sample.objects?.some(object => object.label === phoneLabel && object.score >= phoneScoreMin);
+    // When the object detector was skipped, eyes alone decide for this sample.
+    const evidence = Boolean(phoneInView || (face?.lookingDown ?? 0) >= lookingDownMin);
+    this.recentPhone.push(evidence);
+    if (this.recentPhone.length > phoneWindow) this.recentPhone.shift();
+    const hits = this.recentPhone.filter(Boolean).length;
+    if (!this.onPhone && hits >= phoneConfirmations && quietMs >= phoneQuietMs) this.onPhone = true;
+    else if (this.onPhone && hits <= 1) this.onPhone = false;
+  }
+
+  private findActivity(sample: PresenceSample, face: FaceObservation | null, personBox: Box | null): ActivitySighting | null {
+    const recentFace = face ?? (this.lastFace && sample.at - this.lastFace.at <= faceMemoryMs ? this.lastFace.face : null);
     // Without a face (it is often hidden behind a cup) fall back to the head area of the person box.
     const region = recentFace ? mouthRegion(recentFace)
       : personBox ? { x: personBox.x, y: personBox.y, w: personBox.w, h: personBox.h * 0.4 } : null;
-    if (!region || !sample.objects) return null;
+    if (!region) return null;
+
+    const lips = recentFace ? lipsRegion(recentFace) : region;
+    const handsAtMouth = (sample.hands ?? []).filter(hand => hand.points.some(point => contains(lips, point)));
+    const handAtMouth = handsAtMouth.length > 0;
+    const handBoxes = handsAtMouth.map(hand => boxOfPoints(hand.points)).filter((box): box is Box => box !== null);
+
+    // Track the owner's usual head pitch while nothing is at their mouth.
+    const noseDrop = face?.noseDrop;
+    if (noseDrop !== undefined && !handAtMouth) {
+      this.noseDropBaseline = this.noseDropBaseline === null ? noseDrop : this.noseDropBaseline * 0.9 + noseDrop * 0.1;
+    }
+    // Count separate hand-to-mouth movements (bites).
+    if (sample.hands) {
+      if (handAtMouth && !this.handWasAtMouth) this.bites.push(sample.at);
+      this.handWasAtMouth = handAtMouth;
+      this.bites = this.bites.filter(at => sample.at - at <= biteWindowMs);
+    }
+
     let best: ObjectObservation | null = null;
-    for (const object of sample.objects) {
-      if (object.score < objectMinScore || !activityForLabel(object.label)) continue;
-      if (overlapRatio(object.box, region) < mouthOverlapMin) continue;
+    for (const object of sample.objects ?? []) {
+      if (!activityForLabel(object.label)) continue;
+      const nearMouth = object.score >= objectMinScore && overlapRatio(object.box, region) >= mouthOverlapMin;
+      const held = handAtMouth && object.score >= heldObjectMinScore
+        && (overlapRatio(object.box, region) >= mouthOverlapMin || handBoxes.some(box => overlapRatio(object.box, box) > 0));
+      if (!nearMouth && !held) continue;
       if (!best || object.score > best.score) best = object;
     }
     const kind = best ? activityForLabel(best.label) : null;
-    return best && kind ? { kind, label: best.label } : null;
+    if (best && kind) return { kind, label: best.label };
+
+    if (!handAtMouth) return null;
+    // Hand at the mouth with the head tilted back: drinking something we could not recognise (a glass of water).
+    if (noseDrop !== undefined && this.noseDropBaseline !== null && this.noseDropBaseline - noseDrop >= drinkTiltMin) {
+      return { kind: 'drinking', label: 'drink' };
+    }
+    // Hand going to the mouth again and again: snacking. A hand resting there (chin on hand) is one movement only.
+    if (this.bites.length >= bitesForEating) return { kind: 'eating', label: 'food' };
+    return null;
   }
 }

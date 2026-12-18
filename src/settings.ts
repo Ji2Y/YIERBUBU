@@ -67,6 +67,7 @@ const switchBuiltinAction = document.querySelector<HTMLButtonElement>('#switch-b
 const packStatus = document.querySelector<HTMLParagraphElement>('#pack-status')!;
 const cameraPresenceInput = document.querySelector<HTMLInputElement>('input[name="cameraPresence"]')!;
 const cameraPresenceStatus = document.querySelector<HTMLParagraphElement>('#camera-presence-status')!;
+const cameraPresenceDiagnostics = document.querySelector<HTMLParagraphElement>('#camera-presence-diagnostics')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
 const linuxInputLabels: Record<LinuxInputStatus, string> = {
   running: 'X11 global keyboard & mouse sync is ready. Pause it from the pet\'s right-click menu.',
@@ -700,7 +701,12 @@ void tauri?.window.getCurrentWindow().listen<PetPreferences>('pet-preferences', 
 void loadSettings();
 
 function displayCameraStatus(): void {
-  const { text, error } = cameraPresenceInput.checked ? describeCameraStatus(readCameraStatus()) : { text: '', error: false };
+  const snapshot = cameraPresenceInput.checked ? readCameraStatus() : null;
+  // Raw detector output (English) to help troubleshoot detection, e.g. from a screenshot.
+  const diagnostics = snapshot?.status === 'watching' ? snapshot.diagnostics ?? '' : '';
+  cameraPresenceDiagnostics.textContent = diagnostics ? t('Camera sees: {summary}', { summary: diagnostics }) : '';
+  cameraPresenceDiagnostics.hidden = diagnostics === '';
+  const { text, error } = cameraPresenceInput.checked ? describeCameraStatus(snapshot) : { text: '', error: false };
   cameraPresenceStatus.textContent = text;
   cameraPresenceStatus.hidden = text === '';
   if (error) cameraPresenceStatus.dataset.tone = 'error';

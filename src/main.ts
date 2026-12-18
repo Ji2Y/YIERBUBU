@@ -102,9 +102,12 @@ const awayNapAfterMs = 3 * 60_000;
 const caughtDelayMs = 3_000;
 // …and sweats for this long.
 const caughtSweatMs = 1_700;
+// With the camera on, the owner sitting there without working this long counts as procrastinating.
+const cameraIdleDelayMs = 60_000;
 // Where the camera saw the owner snacking → which built-in action the pet plays along with.
 function snackActionFor(activity: ActivitySighting): ShortIdleKind {
-  if (activity.kind === 'drinking') return activity.label === 'bottle' ? 'boba' : 'tea';
+  // A mug is hot tea; a bottle, a glass or anything we could not recognise is bubble tea.
+  if (activity.kind === 'drinking') return activity.label === 'cup' ? 'tea' : 'boba';
   return activity.label === 'bowl' || activity.label === 'fork' || activity.label === 'spoon' ? 'noodle' : 'drumstick';
 }
 if (petWindow) document.documentElement.classList.add('desktop-pet');
@@ -593,7 +596,9 @@ async function startBearScene(
   // The owner just came back while the pet was slacking: it keeps slacking for
   // caughtDelayMs, ignoring keyboard & mouse, then notices it is being watched.
   let noticing = false;
+  let ownerOnPhone = false;
   let caughtTimer: number | undefined;
+  let cameraDiagnostics = '';
   let cameraEnabled = false;
   let cameraPresence: CameraPresence | null = null;
   let cameraStatus: { status: CameraStatus; detail?: string } = { status: 'off' };
@@ -879,14 +884,15 @@ async function startBearScene(
       const idleDue = actionRegistry.pickIdleAction(elapsed) !== vectorIdle ? 0 : (next?.afterMs ?? Infinity) - elapsed;
       return Math.min(blink, idleDue, actionRegistry.nextRandomCheckAt(now, lastActivityAt) - now);
     }
-    const longIdleAt = actionRegistry.hasIdleActions() ? lastActivityAt + idleDelayMs : Infinity;
+    const longIdleAt = actionRegistry.hasIdleActions() ? lastActivityAt + longIdleDelay() : Infinity;
     const shortIdleAt = actionRegistry.hasRandomActions() ? nextShortIdleAt() : Infinity;
     return Math.min(longIdleAt, shortIdleAt) - now;
   }
 
   function startIdle(kind: IdleKind, now: number, manual = false): void {
     activeIdle = manual ? { kind, startedAt: now, manual: true } : { kind, startedAt: now };
-    napLocked = kind === 'sleep' && cameraEnabled;
+    // Only naps the camera caused (owner away or asleep) are locked; an ordinary idle nap wakes on input.
+    napLocked = kind === 'sleep' && cameraEnabled && (ownerAway || ownerAsleep);
     if (cameraEnabled) publishPresence();
     if ((kind === 'fishing' || kind === 'phone') && restPreferences.enabled && restPreferences.condition === 'noFishing') {
       restartRestTimer(now);
@@ -1273,7 +1279,7 @@ async function startBearScene(
         return;
       }
       // On mouse move, only record the time; compute the next step from the latest activity time when the original timer expires.
-      if (now >= lastActivityAt + idleDelayMs) {
+      if (now >= lastActivityAt + longIdleDelay()) {
         if (actionRegistry.hasIdleActions()) startIdle(pickLongIdle(now), now);
       } else if (now >= nextShortIdleAt()) {
         shortIdleAttemptedForAt = lastActivityAt;
@@ -1322,7 +1328,11 @@ async function startBearScene(
   }
 
   function recordActivity(): void {
-    if (!inputEnabled || ownerAway || napLocked || noticing) return;
+    if (!inputEnabled) return;
+    // Typing or moving the mouse proves the owner is here and awake, whatever the camera thinks.
+    noteOwnerInput();
+    // …but a nap the camera caused only ends with a click on the pet.
+    if (napLocked) return;
     if (activeVectorRuntime) {
       vectorIdle = undefined;
       if (activeVectorRuntime.controller.activeTimelineActionId && !vectorPointerGesture) {
@@ -1369,6 +1379,7 @@ async function startBearScene(
     if (activeIdle?.manual && (activeIdle.kind === 'tea' || activeIdle.kind === 'boba')) return 'Having a drink with you.';
     if (activeIdle?.manual && (activeIdle.kind === 'noodle' || activeIdle.kind === 'drumstick')) return 'Having a snack with you.';
     if (ownerAway) return 'Slacking off while you are gone.';
+    if (ownerOnPhone && activeIdle?.kind === 'phone') return 'On the phone, just like you.';
     return undefined;
   }
 
@@ -1378,7 +1389,52 @@ async function startBearScene(
       ...cameraStatus,
       ...(cameraStatus.status === 'watching' ? { present: !ownerAway } : {}),
       ...(mood ? { mood } : {}),
+      ...(cameraStatus.status === 'watching' && cameraDiagnostics ? { diagnostics: cameraDiagnostics } : {}),
     });
+  }
+
+  function longIdleDelay(): number {
+    return cameraEnabled && !ownerAway ? Math.min(idleDelayMs, cameraIdleDelayMs) : idleDelayMs;
+  }
+
+  function noteOwnerInput(): void {
+    if (!cameraEnabled) return;
+    if (cameraPresence) {
+      cameraPresence.noteInput();
+    } else {
+      // Simulated camera (dev): apply what the tracker would report.
+      if (ownerAway) handleOwnerBack();
+      if (ownerAsleep) handleOwnerAsleep(false);
+      if (ownerOnPhone) handleOwnerOnPhone(false);
+    }
+    // Back and already typing: caught red-handed right away.
+    if (noticing) noticeBeingWatched();
+  }
+
+  /** The owner is on their phone instead of working: so is the pet. */
+  function handleOwnerOnPhone(onPhone: boolean): void {
+    ownerOnPhone = onPhone;
+    const now = performance.now();
+    if (onPhone) {
+      if (napLocked || ownerAway || isManualInteractionActive() || activeVectorRuntime || isHidden()
+        || exitStartedAt !== null || characterSwitch || entranceStartedAt !== null) return;
+      if (activeIdle?.kind === 'phone') return;
+      if (!actionRegistry.hasIdleActions()) return;
+      finishRestReminder(now);
+      resetInput(true, true);
+      if (activeIdle) {
+        beginIdleExit(now, false, false);
+        idleExit = null;
+      }
+      startIdle('phone', now);
+      render();
+      scheduleIdleTick(now);
+      scheduleMotion();
+    } else if (activeIdle?.kind === 'phone' && !activeIdle.manual && !ownerAway && !napLocked) {
+      // Put the phone away together.
+      wakeFromIdle(true);
+    }
+    publishPresence();
   }
 
   function cancelNoticing(): void {
@@ -1493,6 +1549,8 @@ async function startBearScene(
       cameraStatus = { status: 'off' };
       napLocked = false;
       ownerAsleep = false;
+      ownerOnPhone = false;
+      cameraDiagnostics = '';
       handleOwnerBack();
       cancelNoticing();
       publishPresence();
@@ -1507,6 +1565,11 @@ async function startBearScene(
       onPresence: present => (present ? handleOwnerBack() : handleOwnerAway()),
       onActivity: handleOwnerSnack,
       onOwnerAsleep: handleOwnerAsleep,
+      onOwnerOnPhone: handleOwnerOnPhone,
+      onDiagnostics: (summary) => {
+        cameraDiagnostics = summary;
+        publishPresence();
+      },
       onStatus: (next, detail) => {
         cameraStatus = detail ? { status: next, detail } : { status: next };
         // Without a working camera, never leave the pet stuck in "away".
@@ -2710,8 +2773,9 @@ async function startBearScene(
         snack: (label = 'cup') => handleOwnerSnack({ kind: ['cup', 'bottle', 'wine glass'].includes(label) ? 'drinking' : 'eating', label }),
         touch: () => (napLocked || ownerAway || noticing) && wakeByTouch(),
         sleep: () => handleOwnerAsleep(true),
+        phone: (on = true) => handleOwnerOnPhone(on),
         wake: () => handleOwnerAsleep(false),
-        state: () => ({ ownerAway, napLocked, ownerAsleep, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
+        state: () => ({ ownerAway, napLocked, ownerAsleep, ownerOnPhone, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
       },
     });
   }

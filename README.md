@@ -166,20 +166,23 @@ Turn it on under "Settings → Rest Reminder". The default interval is 30 minute
 
 ### 📷 Camera Presence (Beta, off by default)
 
-Turn on **Settings → Camera Presence → "Notice me with the camera"** and the pet keeps an eye out for you through the webcam:
+Turn on **Settings → Camera Presence → "Notice me with the camera"** and the bears copy what you do — lazy bears that work when you work and slack when you slack:
 
-| What the camera sees | What the pet does |
+| You… | The bears… |
 | --- | --- |
-| **You leave the desk** (no face or person for ~12 s) | Stops copying your keyboard & mouse and starts slacking off right away (swivel-chair fishing / sneaking a look at the phone, or a nap late at night) |
-| **You stay away ~3 minutes** | Falls asleep at the desk |
-| **You come back while it is slacking** | Keeps slacking for 3 seconds (your typing is ignored), then realises it is being watched — breaks a sweat and scrambles back to work |
-| **You come back while it is asleep** | Keeps sleeping — typing and moving the mouse won't wake it. **Click the pet** to wake it up (this applies to every nap while the feature is on) |
-| **You doze off at the desk** (eyes closed for ~8 s) | Falls asleep with you, and stays asleep when you wake up until you click it |
-| **You eat or drink** (a cup, bottle or food near your mouth) | Plays along for at least one full loop: cup / glass → hot tea, bottle → bubble tea, bowl / fork / spoon → cup noodles, other food → drumstick. It repeats while you keep going |
+| **Type or use the mouse** | Copy you, always. Keyboard & mouse input counts as "you are here and awake", whatever the camera thinks |
+| **Sit there without working** (~1 min, no input) | Procrastinate too (swivel-chair fishing / phone) |
+| **Pick up your phone** (phone in view or eyes down, no typing for 5 s) | Sneak a look at their phone too, and put it away when you do |
+| **Leave the desk** (no face or person for ~12 s) | Slack off right away; after ~3 min away they nap |
+| **Come back while they slack** | Keep slacking for 3 s, then realise they are being watched — sweat drop, back to work (start typing and they are caught at once) |
+| **Doze off at the desk** (eyes closed ~10 s and no typing for 30 s) | Fall asleep too |
+| **Come back / wake up while they nap after you left or dozed off** | Keep sleeping — typing won't wake them. **Click the pet** to wake them. (An ordinary nap from simply not typing for a long time still wakes on input.) |
+| **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. At least one full loop, repeated while you keep going |
+| **Eat** (food at your mouth, or your hand going to your mouth again and again) | Eat too: bowl / fork / spoon → cup noodles, anything else → drumstick |
 
-Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (Face Landmarker with eye-blink scores + EfficientDet-Lite0, bundled in the app — no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
+Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (Face Landmarker for eyes and head pose, Hand Landmarker, EfficientDet-Lite0 for cups / food / phones — all bundled in the app, no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. Settings shows a live **"Camera sees: …"** line (face, eye scores, hands, objects) — handy for checking what it detects. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
 
-**Trying it without a webcam:** run `npm run tauri:dev` (or `npm run dev` and open `http://127.0.0.1:1420/?camera=sim`), then in the pet window's devtools console use `petPresence.away()`, `petPresence.back()`, `petPresence.snack('cup')` / `petPresence.snack('sandwich')`, `petPresence.sleep()` / `petPresence.wake()` (you dozing off / waking up), `petPresence.touch()` and `petPresence.state()`. With `?camera=sim` the feature is faked as on, so naps lock without a camera.
+**Trying it without a webcam:** run `npm run tauri:dev` (or `npm run dev` and open `http://127.0.0.1:1420/?camera=sim`), then in the pet window's devtools console use `petPresence.away()`, `petPresence.back()`, `petPresence.snack('cup')` / `petPresence.snack('sandwich')`, `petPresence.sleep()` / `petPresence.wake()` (you dozing off / waking up), `petPresence.phone(true|false)`, `petPresence.touch()` and `petPresence.state()`. With `?camera=sim` the feature is faked as on, so naps lock without a camera.
 
 ---
 

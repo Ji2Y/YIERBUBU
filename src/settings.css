@@ -258,6 +258,13 @@ h2 {
   font-size: 13px;
 }
 
+#camera-presence-diagnostics {
+  margin: 0 0 8px;
+  color: #8c6f63;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 #camera-presence-status {
   margin: 0 0 8px;
   color: #725347;

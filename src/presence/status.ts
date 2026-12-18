@@ -10,6 +10,8 @@ export interface CameraStatusSnapshot {
   detail?: string;
   /** Whether the owner is currently in view (only meaningful while watching). */
   present?: boolean;
+  /** What the last camera frame showed (faces, hands, objects): English, for troubleshooting. */
+  diagnostics?: string;
   /** What the pet is doing because of the camera, e.g. "napping until you click it". */
   mood?: string;
   at: number;

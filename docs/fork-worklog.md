@@ -59,10 +59,29 @@ recorded or uploaded). Settings → Camera Presence.
 - Tests: English pixels unchanged vs the translation commit; Chinese pixels identical to upstream `785aa71`;
   `cargo test` includes a check that every `tr()` string has Chinese.
 
+## 6. Camera v2: "lazy bears" that copy the owner
+
+Feedback from the first real-webcam test on a Mac: the pet stopped copying the keyboard. Causes: the
+camera's opinion overrode input (a false "away" made typing ignored), and looking down at the keys reads
+as closed eyes, so the owner was judged "asleep" and the pet went into its locked nap.
+
+- Keyboard & mouse input now always means "here and awake" (tracker `noteInput`); the pet keeps copying.
+- Locked naps only when the camera caused them (owner away or dozed off); ordinary idle naps wake on input.
+- Dozing off needs ~10 s of closed eyes and 30 s without input.
+- Procrastinate like the owner: on the phone (phone in view or eyes down, no input 5 s) → phone; present
+  and idle ~1 min → slack off. Typing during the 3 s "noticing" grace catches the pet at once.
+- Hand Landmarker added: a weakly detected glass held at the lips, or a hand at the mouth with the head
+  tilted back, counts as drinking (→ bubble tea; a mug → hot tea); repeated hand-to-mouth counts as eating.
+  A chin resting on a hand does not.
+- Robustness on macOS/WebKit: the hidden video stays on screen at 1% opacity, is restarted if paused,
+  frozen or failed frames are skipped instead of counting as "nobody here", and errors show in Settings.
+- Settings shows a live "Camera sees: …" diagnostics line.
+
 ## Known gaps
 
-- Not yet run on a real Mac with a webcam (CI builds and tests macOS; the camera path was tested in
-  Chromium with fake camera feeds).
-- Eating/drinking detection uses a general object detector (cup, bottle, food) near the mouth, so it
-  will sometimes miss.
+- Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;
+  it still needs a run on the Mac with the real webcam (the Settings "Camera sees" line helps there).
+- Head-tilt (drinking) and eating-by-gesture thresholds are first guesses and may need tuning per person.
+- macOS CI jobs were repeatedly cancelled by GitHub runner capacity, so the macOS-only code (Dock menu)
+  has not been compiled in CI yet.
 - Character-pack author validation messages stay English (they were English upstream too).

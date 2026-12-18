@@ -1,11 +1,13 @@
-// Camera presence watcher: grabs low-resolution webcam frames, runs MediaPipe face landmarks
-// (incl. eye-blink scores) and object detection on-device (WASM, CPU) about once a second and feeds the results to PresenceTracker.
+// Camera presence watcher: grabs low-resolution webcam frames and, about once a second, runs
+// MediaPipe on-device (WASM, CPU): face landmarks (eye blink / look-down scores, head pitch),
+// hand landmarks and object detection. The results go to PresenceTracker.
 // No frame ever leaves this process: nothing is drawn, saved or uploaded.
 
-import type { FaceLandmarker, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, HandLandmarker, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
 import {
   PresenceTracker, trackedObjectLabels,
-  type ActivitySighting, type Box, type FaceObservation, type ObjectObservation,
+  type ActivitySighting, type Box, type FaceObservation, type HandObservation, type ObjectObservation,
+  type PresenceUpdate,
 } from './presenceTracker';
 
 import type { CameraStatus } from './status';
@@ -14,21 +16,30 @@ export type { CameraStatus };
 
 export interface CameraPresenceCallbacks {
   onPresence(present: boolean): void;
-  /** The owner dozed off at the desk (eyes closed for a while) or woke up again. */
+  /** The owner dozed off at the desk (eyes closed for a while, no typing) or woke up again. */
   onOwnerAsleep?(asleep: boolean): void;
+  /** The owner is looking at their phone instead of working, or stopped. */
+  onOwnerOnPhone?(onPhone: boolean): void;
   onActivity(activity: ActivitySighting): void;
   onStatus(status: CameraStatus, detail?: string): void;
+  /** A short human-readable summary of what the last frame showed (for Settings). */
+  onDiagnostics?(summary: string): void;
 }
 
 const presentIntervalMs = 1_000;
 const awayIntervalMs = 1_500;
 const retryAfterErrorMs = 15_000;
+// Frames that stop changing (WebKit paused the hidden video, camera frozen) are not "nobody here".
+const staleSamplesBeforeReplay = 3;
+const staleSamplesBeforeError = 8;
+const failedSamplesBeforeError = 5;
 // Assets are served from our own origin (see vite.config.ts and public/models).
 const wasmBase = new URL('mediapipe', new URL('.', document.baseURI)).href;
 const modelBase = new URL('models/', new URL('.', document.baseURI)).href;
 
 interface Detectors {
   face: FaceLandmarker;
+  hands: HandLandmarker;
   objects: ObjectDetector;
 }
 
@@ -38,7 +49,7 @@ function loadDetectors(): Promise<Detectors> {
   detectorsPromise ??= (async () => {
     const vision = await import('@mediapipe/tasks-vision');
     const fileset = await vision.FilesetResolver.forVisionTasks(wasmBase);
-    const [face, objects] = await Promise.all([
+    const [face, hands, objects] = await Promise.all([
       vision.FaceLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: `${modelBase}face_landmarker.task`, delegate: 'CPU' },
         runningMode: 'VIDEO',
@@ -46,15 +57,21 @@ function loadDetectors(): Promise<Detectors> {
         minFaceDetectionConfidence: 0.5,
         outputFaceBlendshapes: true,
       }),
+      vision.HandLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: `${modelBase}hand_landmarker.task`, delegate: 'CPU' },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+      }),
       vision.ObjectDetector.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: `${modelBase}efficientdet_lite0_int8.tflite`, delegate: 'CPU' },
         runningMode: 'VIDEO',
-        scoreThreshold: 0.3,
-        maxResults: 8,
+        scoreThreshold: 0.15,
+        maxResults: 10,
         categoryAllowlist: [...trackedObjectLabels],
       }),
     ]);
-    return { face, objects };
+    return { face, hands, objects };
   })();
   detectorsPromise.catch(() => { detectorsPromise = null; });
   return detectorsPromise;
@@ -76,6 +93,56 @@ function normalizedBox(box: { originX: number; originY: number; width: number; h
   return { x: box.originX / width, y: box.originY / height, w: box.width / width, h: box.height / height };
 }
 
+/** Face mesh indices: 1 nose tip, 10 forehead, 152 chin, 33 / 263 outer eye corners, 13 / 14 inner lips. */
+function faceObservation(landmarks: readonly NormalizedLandmark[], shapes: readonly { categoryName: string; score: number }[]): FaceObservation | null {
+  const box = boxOfLandmarks(landmarks);
+  if (!box) return null;
+  const at = (index: number) => landmarks[index];
+  const upper = at(13);
+  const lower = at(14);
+  const mouth = upper && lower ? { x: (upper.x + lower.x) / 2, y: (upper.y + lower.y) / 2 } : undefined;
+  const score = (name: string) => shapes.find(shape => shape.categoryName === name)?.score;
+  const pair = (left: string, right: string) => {
+    const a = score(left);
+    const b = score(right);
+    return a !== undefined && b !== undefined ? (a + b) / 2 : undefined;
+  };
+  const eyesClosed = pair('eyeBlinkLeft', 'eyeBlinkRight');
+  const lookingDown = pair('eyeLookDownLeft', 'eyeLookDownRight');
+  const nose = at(1);
+  const top = at(10);
+  const chin = at(152);
+  const eyeA = at(33);
+  const eyeB = at(263);
+  const faceHeight = top && chin ? chin.y - top.y : 0;
+  const noseDrop = nose && eyeA && eyeB && faceHeight > 0 ? (nose.y - (eyeA.y + eyeB.y) / 2) / faceHeight : undefined;
+  return {
+    box,
+    ...(mouth ? { mouth } : {}),
+    ...(eyesClosed !== undefined ? { eyesClosed } : {}),
+    ...(lookingDown !== undefined ? { lookingDown } : {}),
+    ...(noseDrop !== undefined ? { noseDrop } : {}),
+  };
+}
+
+// Wrist, thumb tip, index/middle/ring/pinky knuckles and tips: enough to tell where a hand is.
+const handPointIndices = [0, 4, 5, 8, 9, 12, 13, 16, 17, 20];
+
+function summarize(faces: readonly FaceObservation[], hands: readonly HandObservation[],
+  objects: readonly ObjectObservation[], update: PresenceUpdate): string {
+  const face = faces[0];
+  const parts = [
+    face ? `face ✓ (eyes closed ${face.eyesClosed?.toFixed(2) ?? '?'}, looking down ${face.lookingDown?.toFixed(2) ?? '?'})` : 'face ✗',
+    `hands ${hands.length}`,
+    objects.length ? objects.map(object => `${object.label} ${object.score.toFixed(2)}`).join(', ') : 'no objects',
+    update.present ? 'present' : 'away',
+  ];
+  if (update.asleep) parts.push('asleep');
+  if (update.onPhone) parts.push('on phone');
+  if (update.activity) parts.push(update.activity.kind);
+  return parts.join(' · ');
+}
+
 export class CameraPresence {
   private readonly tracker = new PresenceTracker();
   private stream: MediaStream | null = null;
@@ -85,6 +152,9 @@ export class CameraPresence {
   private suspended = false;
   private generation = 0;
   private lastTimestamp = 0;
+  private lastVideoTime = -1;
+  private staleSamples = 0;
+  private failedSamples = 0;
 
   constructor(private readonly callbacks: CameraPresenceCallbacks) {}
 
@@ -119,10 +189,15 @@ export class CameraPresence {
       video.muted = true;
       video.playsInline = true;
       video.autoplay = true;
+      video.setAttribute('playsinline', '');
       video.setAttribute('aria-hidden', 'true');
-      // WebKit only decodes frames for attached video elements; keep it invisible.
-      video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;';
+      // WebKit pauses muted videos it considers invisible (zero opacity, tiny, off-screen), which
+      // freezes the frames. Keep it on screen, behind the pet, at an imperceptible opacity.
+      video.style.cssText = 'position:fixed;left:0;bottom:0;width:64px;height:48px;opacity:0.01;'
+        + 'pointer-events:none;z-index:-1;';
       video.srcObject = stream;
+      // If WebKit pauses it anyway, start it again.
+      video.addEventListener('pause', () => { if (this.video === video) void video.play().catch(() => {}); });
       document.body.append(video);
       this.video = video;
       await video.play();
@@ -130,6 +205,9 @@ export class CameraPresence {
         track.addEventListener('ended', () => this.fail(generation, 'The camera was disconnected or taken by another app.'));
       }
       this.tracker.reset(performance.now());
+      this.lastVideoTime = -1;
+      this.staleSamples = 0;
+      this.failedSamples = 0;
       this.callbacks.onStatus('watching');
       this.callbacks.onPresence(true);
       this.schedule(generation, presentIntervalMs, detectors);
@@ -160,9 +238,22 @@ export class CameraPresence {
     if (this.running) this.tracker.reset(performance.now());
   }
 
+  /** The owner typed or used the mouse: they are here and awake, whatever the camera says. */
+  noteInput(): void {
+    if (!this.running) return;
+    this.emit(this.tracker.noteInput(performance.now()));
+  }
+
   /** Pause sampling (e.g. while the pet is hidden) without releasing the camera. */
   setSuspended(suspended: boolean): void {
     this.suspended = suspended;
+  }
+
+  private emit(update: PresenceUpdate): void {
+    if (update.changed) this.callbacks.onPresence(update.present);
+    if (update.asleepChanged) this.callbacks.onOwnerAsleep?.(update.asleep);
+    if (update.onPhoneChanged) this.callbacks.onOwnerOnPhone?.(update.onPhone);
+    if (update.activity) this.callbacks.onActivity(update.activity);
   }
 
   private fail(generation: number, detail: string): void {
@@ -183,9 +274,10 @@ export class CameraPresence {
     this.stream?.getTracks().forEach(track => track.stop());
     this.stream = null;
     if (this.video) {
-      this.video.srcObject = null;
-      this.video.remove();
+      const video = this.video;
       this.video = null;
+      video.srcObject = null;
+      video.remove();
     }
   }
 
@@ -200,41 +292,57 @@ export class CameraPresence {
       this.schedule(generation, presentIntervalMs, detectors);
       return;
     }
+    // A frozen frame says nothing about the owner: skip it rather than count it as "nobody here".
+    if (video.currentTime === this.lastVideoTime) {
+      this.staleSamples += 1;
+      if (this.staleSamples === staleSamplesBeforeReplay) void video.play().catch(() => {});
+      if (this.staleSamples === staleSamplesBeforeError) {
+        this.callbacks.onStatus('error', 'The camera is on but no new frames arrive.');
+      }
+      this.schedule(generation, presentIntervalMs, detectors);
+      return;
+    }
+    if (this.staleSamples >= staleSamplesBeforeError) this.callbacks.onStatus('watching');
+    this.staleSamples = 0;
+    this.lastVideoTime = video.currentTime;
+
     // MediaPipe VIDEO mode needs strictly increasing timestamps.
     const timestamp = Math.max(performance.now(), this.lastTimestamp + 1);
     this.lastTimestamp = timestamp;
     const width = video.videoWidth;
     const height = video.videoHeight;
-    let faces: FaceObservation[] = [];
-    let objects: ObjectObservation[] = [];
+    let faces: FaceObservation[];
+    let hands: HandObservation[];
+    let objects: ObjectObservation[];
     try {
-      const result = detectors.face.detectForVideo(video, timestamp);
-      faces = result.faceLandmarks.flatMap((landmarks, index) => {
-        const box = boxOfLandmarks(landmarks);
-        if (!box) return [];
-        // 13 / 14: inner upper / lower lip.
-        const upper = landmarks[13];
-        const lower = landmarks[14];
-        const mouth = upper && lower ? { x: (upper.x + lower.x) / 2, y: (upper.y + lower.y) / 2 } : undefined;
-        const shapes = result.faceBlendshapes[index]?.categories ?? [];
-        const blink = (name: string) => shapes.find(shape => shape.categoryName === name)?.score;
-        const left = blink('eyeBlinkLeft');
-        const right = blink('eyeBlinkRight');
-        const eyesClosed = left !== undefined && right !== undefined ? (left + right) / 2 : undefined;
-        return [{ box, ...(mouth ? { mouth } : {}), ...(eyesClosed !== undefined ? { eyesClosed } : {}) }];
+      const faceResult = detectors.face.detectForVideo(video, timestamp);
+      faces = faceResult.faceLandmarks.flatMap((landmarks, index) => {
+        const face = faceObservation(landmarks, faceResult.faceBlendshapes[index]?.categories ?? []);
+        return face ? [face] : [];
       });
+      hands = detectors.hands.detectForVideo(video, timestamp).landmarks.map(landmarks => ({
+        points: handPointIndices.flatMap(index => (landmarks[index] ? [{ x: landmarks[index].x, y: landmarks[index].y }] : [])),
+      }));
       objects = detectors.objects.detectForVideo(video, timestamp).detections.flatMap((detection) => {
         const box = normalizedBox(detection.boundingBox, width, height);
         const category = detection.categories[0];
         return box && category ? [{ label: category.categoryName, score: category.score, box }] : [];
       });
     } catch (error) {
+      // A failed frame is not an empty room: don't let errors make the owner "away".
       console.error('camera presence sample failed', error);
+      this.failedSamples += 1;
+      if (this.failedSamples === failedSamplesBeforeError) {
+        this.callbacks.onStatus('error', `Detection keeps failing: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      this.schedule(generation, presentIntervalMs, detectors);
+      return;
     }
-    const update = this.tracker.push({ at: performance.now(), faces, objects });
-    if (update.changed) this.callbacks.onPresence(update.present);
-    if (update.asleepChanged) this.callbacks.onOwnerAsleep?.(update.asleep);
-    if (update.activity) this.callbacks.onActivity(update.activity);
+    if (this.failedSamples >= failedSamplesBeforeError) this.callbacks.onStatus('watching');
+    this.failedSamples = 0;
+    const update = this.tracker.push({ at: performance.now(), faces, objects, hands });
+    this.emit(update);
+    this.callbacks.onDiagnostics?.(summarize(faces, hands, objects, update));
     this.schedule(generation, update.present ? presentIntervalMs : awayIntervalMs, detectors);
   }
 }
