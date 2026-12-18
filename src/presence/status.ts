@@ -5,11 +5,27 @@ import { t } from '../i18n';
 
 export type CameraStatus = 'off' | 'starting' | 'watching' | 'unsupported' | 'denied' | 'error';
 
+export interface GazeStatus {
+  /** The eye tracker is calibrated and predicting. */
+  ready: boolean;
+  /** Calibration spots used. */
+  targets: number;
+  /** Typical error in logical pixels, from the fit. */
+  error?: number;
+  /** Progress while the pet hops around the screens. */
+  calibrating?: { step: number; total: number };
+  /** English message (dictionary key) about the last calibration attempt. */
+  message?: string;
+  /** The owner is looking at the pet right now. */
+  onPet?: boolean;
+}
+
 export interface CameraStatusSnapshot {
   status: CameraStatus;
   detail?: string;
   /** Whether the owner is currently in view (only meaningful while watching). */
   present?: boolean;
+  gaze?: GazeStatus;
   /** What the last camera frame showed (faces, hands, objects): English, for troubleshooting. */
   diagnostics?: string;
   /** What the pet is doing because of the camera, e.g. "napping until you click it". */

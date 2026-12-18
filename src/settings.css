@@ -258,6 +258,16 @@ h2 {
   font-size: 13px;
 }
 
+#gaze-status {
+  margin: 0 0 8px;
+  color: #725347;
+  font-size: 13px;
+}
+
+#gaze-status[data-tone="error"] {
+  color: #9c322e;
+}
+
 #camera-presence-diagnostics {
   margin: 0 0 8px;
   color: #8c6f63;

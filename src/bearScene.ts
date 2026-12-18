@@ -397,11 +397,33 @@ interface HeadRenderResult {
   paths: HeadPaths;
 }
 
+/** Eye that squeezes from a round dot (amount 0) into a smiling "^" arc (amount 1). */
+function drawHappyEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, amount: number): void {
+  const squeeze = Math.min(1, amount * 2);
+  if (squeeze < 1) {
+    ctx.save();
+    ctx.globalAlpha *= 1 - Math.max(0, amount * 2 - 1);
+    oval(ctx, cx, cy, 7, Math.max(1.2, 7.2 * (1 - squeeze)));
+    ctx.restore();
+  }
+  if (amount > 0.5) {
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, (amount - 0.5) * 2);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 4.5, 7.2, Math.PI * 1.18, Math.PI * 1.82);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawHead(
   ctx: CanvasRenderingContext2D, left: PawPose, right: PawPose | null,
   bothExtended: number, neckLift: number, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, bodyPaths: readonly Path2D[] | undefined, gather = 0, align = 0,
-  deskIdle?: BearIdlePose | null, gazeOffset?: Point, typingTurn?: number,
+  deskIdle?: BearIdlePose | null, gazeOffset?: Point, typingTurn?: number, greet = 0,
 ): HeadRenderResult {
   const rightReach = right?.reach ?? 0;
   const rightTurn = rightReach * (right?.headTurn ?? 0);
@@ -582,7 +604,8 @@ function drawHead(
     const baseGazeY = 2.5 * dip + left.mouseReach + (lookingDown ? 6 : 0);
     // In the original left-side art the mouth center is at x=111, and its right-side mirror is at x=133; the eyes and mouth share this offset.
     const gazeX = baseGazeX + (phone?.gazeX ?? 0) + (gazeOffset?.x ?? 0) + 2 * faceTurn;
-    const gazeY = baseGazeY + (phone?.gazeY ?? sleep?.gazeY ?? 0) + (gazeOffset?.y ?? 0);
+    // Smiling back at the owner: eyes lift a little toward them.
+    const gazeY = baseGazeY + (phone?.gazeY ?? sleep?.gazeY ?? 0) + (gazeOffset?.y ?? 0) - 2 * greet;
     ctx.translate(mix(gazeX, mirrored ? 20 : 4, gather) - 7 * align, mix(gazeY, -7, gather) - align);
     if (gather > 0) {
       ctx.translate(111, 109);
@@ -608,6 +631,10 @@ function drawHead(
     } else if (eatPose) {
       drawNoodleEye(ctx, 84.5, centered ? 109 : 108.5, eatPose.blink);
       drawNoodleEye(ctx, 137.5, centered ? 109 : 109.5, eatPose.blink);
+    } else if (greet > 0.04) {
+      // Smiling back at the owner: the eyes close into happy "^ ^" arcs.
+      drawHappyEye(ctx, 84.5, centered ? 109 : 108.5 + faceTurn, greet);
+      drawHappyEye(ctx, 137.5, centered ? 109 : 109.5 - faceTurn, greet);
     } else {
       oval(ctx, 84.5, centered ? 109 : 108.5 + faceTurn, centered ? 7 : mix(6.9, 7.1, faceTurn), 7.2);
       oval(ctx, 137.5, centered ? 109 : 109.5 - faceTurn, centered ? 7 : mix(7.1, 6.9, faceTurn), 7.2);
@@ -1029,7 +1056,7 @@ export function drawBearScene(
   ctx: CanvasRenderingContext2D, leftMotion: PawMotion | null, rightMotion: PawMotion | null,
   workstation: Workstation, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: BearIdlePose | null,
-  characterOnly = false, gazeOffset?: Point, typingOffset?: Point, cleanFrame = false,
+  characterOnly = false, gazeOffset?: Point, typingOffset?: Point, cleanFrame = false, greet = 0,
 ): HeadHitArea {
   const { mouse } = workstation;
   const seatBlend = chair?.seatBlend ?? 0;
@@ -1258,7 +1285,7 @@ export function drawBearScene(
   }
   // When the shoulder reaches for the front row, the head follows only partially, leaving a line of sight above the keycaps.
   const head = drawHead(ctx, left, right, bothExtended, neckLift + typingShiftY * 0.55, character, headFacing, rub, sweat, bodyPaths,
-    chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, typingTurn);
+    chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, typingTurn, deskIdle ? 0 : greet);
   ctx.restore();
   if (nosePick) {
     ctx.save();

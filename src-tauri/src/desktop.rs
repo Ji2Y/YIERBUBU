@@ -1320,6 +1320,88 @@ pub fn set_character_selection(
     Ok(snapshot)
 }
 
+/// A rectangle in logical desktop coordinates (points on macOS).
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct LogicalRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PetScreenGeometry {
+    pet: LogicalRect,
+    monitors: Vec<LogicalRect>,
+}
+
+/// Where the pet window and the screens are, for webcam gaze tracking (main window only).
+#[tauri::command]
+pub fn pet_screen_geometry(window: WebviewWindow) -> Result<PetScreenGeometry, String> {
+    if window.label() != "main" {
+        return Err("Only the pet window can ask for its geometry".into());
+    }
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let position = window
+        .outer_position()
+        .map_err(|error| error.to_string())?
+        .to_logical::<f64>(scale);
+    let size = window
+        .outer_size()
+        .map_err(|error| error.to_string())?
+        .to_logical::<f64>(scale);
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .map(|monitor| {
+            let scale = monitor.scale_factor();
+            let position = monitor.position().to_logical::<f64>(scale);
+            let size = monitor.size().to_logical::<f64>(scale);
+            LogicalRect {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect();
+    Ok(PetScreenGeometry {
+        pet: LogicalRect {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        },
+        monitors,
+    })
+}
+
+/// Move the pet window (gaze calibration hops it around the screens), in logical coordinates.
+#[tauri::command]
+pub fn move_pet_window(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the pet window can move itself".into());
+    }
+    if !x.is_finite() || !y.is_finite() {
+        return Err("Invalid position".into());
+    }
+    window
+        .set_position(tauri::LogicalPosition::new(x, y))
+        .map_err(|error| error.to_string())
+}
+
+/// Settings asks the pet window to run the webcam gaze calibration.
+#[tauri::command]
+pub fn request_gaze_calibration(app: AppHandle) -> Result<(), String> {
+    app.emit_to(
+        tauri::EventTarget::webview_window("main"),
+        "pet-gaze-calibrate",
+        (),
+    )
+    .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn start_pet_dragging(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {

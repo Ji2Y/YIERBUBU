@@ -175,11 +175,15 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | **Pick up your phone** (phone in view or eyes down, no typing for 5 s) | Sneak a look at their phone too, and put it away when you do |
 | **Leave the desk** (no face or person for ~12 s) | Slack off right away; after ~3 min away they nap |
 | **Come back while they slack** | Keep slacking for 3 s, then realise they are being watched — sweat drop, back to work (start typing and they are caught at once) |
+| **Stare at them for 3 s** (eye tracking, after calibration) | Slacking? Caught at once — sweat drop, back to work. Working? They look back at you and smile |
+| **Don't look at them for 2 minutes** (eye tracking) | Boss is not watching: they slack off even while you type, until you stare them back to work |
 | **Close your eyes** (3 s, not typing) | Nobody is watching — they start procrastinating right away. Open your eyes and 3 s later they notice: sweat drop, back to work |
 | **Doze off at the desk** (eyes closed ~10 s and no typing for 30 s) | Fall asleep too |
 | **Come back / wake up / type while they nap** | Keep sleeping — keyboard and mouse won't wake them. **Pat or pinch the pet** (any click on it) to wake them. This applies to every nap while the feature is on |
 | **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. At least one full loop, repeated while you keep going |
 | **Eat** (food at your mouth, or your hand going to your mouth again and again) | Eat too: bowl / fork / spoon → cup noodles, anything else → drumstick |
+
+**Eye tracking:** in Settings → Camera Presence, click **Calibrate**. The pet hops to a few spots across your screens (side displays included); look at it at each spot (~20 s). After that it knows when you are looking at it, wherever you move it. Every click or pat on the pet also teaches it a little more. It is coarse (about a hand's width on screen), so it works best with the pet off to the side or on another display.
 
 Detection runs on-device with [MediaPipe](https://ai.google.dev/edge/mediapipe) (Face Landmarker for eyes and head pose, Hand Landmarker, EfficientDet-Lite0 for cups / food / phones — all bundled in the app, no network). About one low-resolution frame per second is analysed in memory; nothing is drawn, recorded, saved or uploaded. Settings shows a live **"Camera sees: …"** line (face, eye scores, hands, objects) — handy for checking what it detects. On macOS the first use shows the system camera prompt; if you denied it, re-enable it in **System Settings → Privacy & Security → Camera**. The camera LED stays on while the feature is enabled.
 

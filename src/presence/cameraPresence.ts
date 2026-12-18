@@ -9,6 +9,7 @@ import {
   type ActivitySighting, type Box, type FaceObservation, type HandObservation, type ObjectObservation,
   type PresenceUpdate,
 } from './presenceTracker';
+import { gazeFeatures, type GazeFeatures } from './gaze';
 
 import type { CameraStatus } from './status';
 
@@ -24,6 +25,8 @@ export interface CameraPresenceCallbacks {
   onOwnerOnPhone?(onPhone: boolean): void;
   onActivity(activity: ActivitySighting): void;
   onStatus(status: CameraStatus, detail?: string): void;
+  /** Gaze features of the main face for every sample (null when no face is visible). */
+  onGaze?(features: GazeFeatures | null): void;
   /** A short human-readable summary of what the last frame showed (for Settings). */
   onDiagnostics?(summary: string): void;
 }
@@ -342,6 +345,7 @@ export class CameraPresence {
     const width = video.videoWidth;
     const height = video.videoHeight;
     let faces: FaceObservation[];
+    let gaze: GazeFeatures | null = null;
     let hands: HandObservation[] | null = null;
     let objects: ObjectObservation[] | null = null;
     const full = this.sampleCount++ % 2 === 0;
@@ -350,6 +354,16 @@ export class CameraPresence {
       faces = faceResult.faceLandmarks.flatMap((landmarks, index) => {
         const face = faceObservation(landmarks, faceResult.faceBlendshapes[index]?.categories ?? []);
         return face ? [face] : [];
+      });
+      // Gaze of the biggest (closest) face.
+      let biggest = -1;
+      faceResult.faceLandmarks.forEach((landmarks, index) => {
+        const box = boxOfLandmarks(landmarks);
+        const size = box ? box.w * box.h : 0;
+        if (size > biggest) {
+          biggest = size;
+          gaze = gazeFeatures(landmarks);
+        }
       });
       if (full) {
         hands = detectors.hands.detectForVideo(video, timestamp).landmarks.map(landmarks => ({
@@ -375,6 +389,7 @@ export class CameraPresence {
     this.failedSamples = 0;
     const update = this.tracker.push({ at: performance.now(), faces, objects, hands });
     this.emit(update);
+    this.callbacks.onGaze?.(update.eyesShut || update.asleep ? null : gaze);
     if (hands && objects) this.callbacks.onDiagnostics?.(summarize(faces, hands, objects, update));
     this.schedule(generation, update.present ? presentIntervalMs : awayIntervalMs, detectors);
   }

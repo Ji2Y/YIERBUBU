@@ -86,6 +86,17 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
   caught. Eye thresholds adapt to the owner's normal open-eye score (a high webcam reads open eyes as ~0.36).
 - Sampling twice a second (face every time; hands and objects every other time).
 
+## 8. Eye tracking: does the owner look at the pet?
+
+- Gaze features from the face mesh (head turn and tilt, iris position in each eye, face position and size),
+  mapped to screen points by a small ridge-regression model (`src/presence/gaze.ts`).
+- Calibration from Settings: the pet hops to 5 spots on the largest screen and 3 on another, the owner looks at it.
+  Clicks on the pet add samples as well. Stored per machine (localStorage).
+- Stare at the pet for 3 s: if they slack off, they are caught; if they work, they look back and smile ("^ ^" eyes).
+- Boss mode: not looked at for 2 minutes → they slack off even while the owner types, until stared at.
+- Native commands `pet_screen_geometry`, `move_pet_window`, `request_gaze_calibration` (logical coordinates).
+- Tests: `node scripts/check-gaze.mjs`.
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;

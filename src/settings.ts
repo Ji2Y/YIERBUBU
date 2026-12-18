@@ -68,6 +68,8 @@ const packStatus = document.querySelector<HTMLParagraphElement>('#pack-status')!
 const cameraPresenceInput = document.querySelector<HTMLInputElement>('input[name="cameraPresence"]')!;
 const cameraPresenceStatus = document.querySelector<HTMLParagraphElement>('#camera-presence-status')!;
 const cameraPresenceDiagnostics = document.querySelector<HTMLParagraphElement>('#camera-presence-diagnostics')!;
+const gazeCalibrateAction = document.querySelector<HTMLButtonElement>('#gaze-calibrate-action')!;
+const gazeStatusLine = document.querySelector<HTMLParagraphElement>('#gaze-status')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
 const linuxInputLabels: Record<LinuxInputStatus, string> = {
   running: 'X11 global keyboard & mouse sync is ready. Pause it from the pet\'s right-click menu.',
@@ -706,6 +708,12 @@ function displayCameraStatus(): void {
   const diagnostics = snapshot?.status === 'watching' ? snapshot.diagnostics ?? '' : '';
   cameraPresenceDiagnostics.textContent = diagnostics ? t('Camera sees: {summary}', { summary: diagnostics }) : '';
   cameraPresenceDiagnostics.hidden = diagnostics === '';
+  const gaze = describeGaze(snapshot);
+  gazeStatusLine.textContent = gaze.text;
+  if (gaze.error) gazeStatusLine.dataset.tone = 'error';
+  else delete gazeStatusLine.dataset.tone;
+  gazeCalibrateAction.disabled = !cameraPresenceInput.checked || snapshot?.status !== 'watching'
+    || snapshot?.gaze?.calibrating !== undefined;
   const { text, error } = cameraPresenceInput.checked ? describeCameraStatus(snapshot) : { text: '', error: false };
   cameraPresenceStatus.textContent = text;
   cameraPresenceStatus.hidden = text === '';
@@ -721,3 +729,26 @@ cameraPresenceInput.addEventListener('change', () => window.setTimeout(displayCa
 window.setInterval(() => {
   if (!document.hidden) displayCameraStatus();
 }, 2_000);
+
+function describeGaze(snapshot: ReturnType<typeof readCameraStatus>): { text: string; error: boolean } {
+  if (!cameraPresenceInput.checked) return { text: t('Turn on the camera to use eye tracking.'), error: false };
+  const gaze = snapshot?.gaze;
+  if (gaze?.calibrating) {
+    return { text: t('Calibrating: look at the pet wherever it hops ({step}/{total})…', gaze.calibrating), error: false };
+  }
+  if (gaze?.message) return { text: t(gaze.message), error: true };
+  if (gaze?.ready) {
+    const text = t('Calibrated ({targets} spots, about ±{error} px). Stare at the pet for 3 s to get its attention.',
+      { targets: gaze.targets, error: gaze.error ?? '?' });
+    return { text: gaze.onPet ? `${text} ${t('You are looking at it now.')}` : text, error: false };
+  }
+  return { text: t('Not calibrated yet: click Calibrate, then look at the pet wherever it hops (about 20 s).'), error: false };
+}
+
+gazeCalibrateAction.addEventListener('click', () => {
+  gazeCalibrateAction.disabled = true;
+  void tauri?.core.invoke('request_gaze_calibration').catch((error: unknown) => {
+    console.error(error);
+    gazeCalibrateAction.disabled = false;
+  });
+});

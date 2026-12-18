@@ -203,6 +203,8 @@ export interface MemberFrame {
   readonly rightPaw: FramePawMotion | null;
   readonly headRub: FrameHeadRubMotion;
   readonly sweat: FrameSweatMotion | null;
+  /** 0…1: the bear smiles back at the owner who is looking at it (camera eye tracking). */
+  readonly greet?: number;
   readonly gazeOffset?: ScenePoint;
   readonly typingOffset?: ScenePoint;
   readonly cleanFrame?: boolean;

@@ -52,7 +52,11 @@ import {
 } from './restReminder';
 import { CameraPresence, type CameraStatus } from './presence/cameraPresence';
 import type { ActivitySighting } from './presence/presenceTracker';
-import { publishCameraStatus } from './presence/status';
+import { publishCameraStatus, type GazeStatus } from './presence/status';
+import {
+  GazeModel, calibrationTargets, isLookingAt,
+  type GazeFeatures, type ScreenPoint, type ScreenRect,
+} from './presence/gaze';
 import { setLanguage, t, translatePage } from './i18n';
 
 // Key progress runs from 0 to 1. When re-pressing, the paw only needs to lift above the contact point, not retract fully.
@@ -102,6 +106,26 @@ const awayNapAfterMs = 3 * 60_000;
 const caughtDelayMs = 3_000;
 // …and sweats for this long.
 const caughtSweatMs = 1_700;
+// Eye tracking: staring at the pet this long counts as "looking at it"…
+const stareMs = 3_000;
+// …and not looking at it for this long (once calibrated) lets the bears slack off even while you type.
+const bossIdleMs = 120_000;
+// "Look back and smile" when you stare at them while they work.
+const greetMs = 1_800;
+const greetCooldownMs = 20_000;
+const gazeStorageKey = 'yierbubu.gaze.v1';
+const calibrationSettleMs = 1_200;
+const calibrationCollectMs = 1_600;
+
+function loadGazeModel(): GazeModel {
+  try {
+    const raw = localStorage.getItem(gazeStorageKey);
+    return raw ? GazeModel.fromJSON(JSON.parse(raw)) : new GazeModel();
+  } catch {
+    return new GazeModel();
+  }
+}
+
 // With the camera on, the owner sitting there without working this long counts as procrastinating.
 const cameraIdleDelayMs = 60_000;
 // Where the camera saw the owner snacking → which built-in action the pet plays along with.
@@ -601,6 +625,23 @@ async function startBearScene(
   let ownerEyesShut = false;
   let caughtTimer: number | undefined;
   let cameraDiagnostics = '';
+  // Eye tracking.
+  const gazeModel = loadGazeModel();
+  let lastGaze: { features: GazeFeatures; at: number } | null = null;
+  let gazeOnPet = false;
+  let lookingSince: number | null = null;
+  let lookMisses = 0;
+  let stareHandled = false;
+  let lastLookedAt = performance.now();
+  // Boss mode: not looked at for bossIdleMs, so the bears slack off even while the owner types.
+  let unwatchedSlacking = false;
+  let greetStartedAt: number | null = null;
+  let lastGreetAt = -Infinity;
+  let petGeometry: { pet: ScreenRect; monitors: ScreenRect[] } | null = null;
+  let geometryRequestedAt = -Infinity;
+  let calibration: { step: number; total: number; collecting: boolean; target: ScreenPoint | null;
+    samples: { features: GazeFeatures; target: ScreenPoint }[] } | null = null;
+  let gazeMessage: string | undefined;
   let cameraEnabled = false;
   let cameraPresence: CameraPresence | null = null;
   let cameraStatus: { status: CameraStatus; detail?: string } = { status: 'off' };
@@ -1070,6 +1111,7 @@ async function startBearScene(
       rightPaw: right.pose,
       headRub,
       sweat: null,
+      greet: greetAmount(now),
       gazeOffset: typingGaze,
       typingOffset,
       cleanFrame: false,
@@ -1310,7 +1352,7 @@ async function startBearScene(
   // Also true while the camera says the owner is away or the pet is in a locked nap:
   // keyboard & mouse are then neither mirrored nor able to wake the pet.
   function isManualInteractionActive(): boolean {
-    return Boolean(ownerAway || ownerEyesShut || napLocked || noticing || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
+    return Boolean(ownerAway || ownerEyesShut || unwatchedSlacking || napLocked || noticing || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
@@ -1333,8 +1375,8 @@ async function startBearScene(
     if (!inputEnabled) return;
     // Typing or moving the mouse proves the owner is here and awake, whatever the camera thinks.
     noteOwnerInput();
-    // …but a nap the camera caused only ends with a click on the pet.
-    if (napLocked) return;
+    // …but a nap only ends with a click on the pet, and in boss mode only a stare brings them back.
+    if (napLocked || unwatchedSlacking) return;
     if (activeVectorRuntime) {
       vectorIdle = undefined;
       if (activeVectorRuntime.controller.activeTimelineActionId && !vectorPointerGesture) {
@@ -1382,6 +1424,7 @@ async function startBearScene(
     if (activeIdle?.manual && (activeIdle.kind === 'noodle' || activeIdle.kind === 'drumstick')) return 'Having a snack with you.';
     if (ownerAway) return 'Slacking off while you are gone.';
     if (ownerEyesShut) return 'Slacking off while your eyes are closed.';
+    if (unwatchedSlacking) return 'Slacking off: you have not looked at them for a while. Stare at them to catch them.';
     if (ownerOnPhone && activeIdle?.kind === 'phone') return 'On the phone, just like you.';
     return undefined;
   }
@@ -1393,6 +1436,7 @@ async function startBearScene(
       ...(cameraStatus.status === 'watching' ? { present: !ownerAway } : {}),
       ...(mood ? { mood } : {}),
       ...(cameraStatus.status === 'watching' && cameraDiagnostics ? { diagnostics: cameraDiagnostics } : {}),
+      gaze: gazeStatus(),
     });
   }
 
@@ -1533,8 +1577,183 @@ async function startBearScene(
     publishPresence();
   }
 
+  function gazeStatus(): GazeStatus {
+    return {
+      ready: gazeModel.ready,
+      targets: gazeModel.calibrationTargets,
+      ...(gazeModel.error !== null ? { error: Math.round(gazeModel.error) } : {}),
+      ...(calibration ? { calibrating: { step: calibration.step + 1, total: calibration.total } } : {}),
+      ...(gazeMessage ? { message: gazeMessage } : {}),
+      onPet: gazeOnPet,
+    };
+  }
+
+  function saveGazeModel(): void {
+    try {
+      localStorage.setItem(gazeStorageKey, JSON.stringify(gazeModel));
+    } catch {
+      // Calibration is only lost for the next start.
+    }
+  }
+
+  async function refreshGeometry(): Promise<typeof petGeometry> {
+    if (!tauri) return null;
+    geometryRequestedAt = performance.now();
+    try {
+      petGeometry = await tauri.core.invoke<{ pet: ScreenRect; monitors: ScreenRect[] }>('pet_screen_geometry');
+    } catch (error) {
+      console.error('Failed to read the pet window position', error);
+    }
+    return petGeometry;
+  }
+
+  function petCenter(): ScreenPoint | null {
+    const pet = petGeometry?.pet;
+    return pet ? { x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 } : null;
+  }
+
+  /** Twice a second: where is the owner looking? Staring at the pet for stareMs is "looking at it". */
+  function handleGaze(features: GazeFeatures | null): void {
+    const now = performance.now();
+    if (features) lastGaze = { features, at: now };
+    if (calibration) {
+      if (calibration.collecting && features && calibration.target) {
+        calibration.samples.push({ features, target: calibration.target });
+      }
+      return;
+    }
+    if (now - geometryRequestedAt > 1_000) void refreshGeometry();
+    const point = features ? gazeModel.predict(features) : null;
+    const rect = petGeometry?.pet;
+    const looking = Boolean(point && rect && isLookingAt(point, rect, gazeModel.error));
+    gazeOnPet = looking;
+    if (looking) {
+      lookingSince ??= now;
+      lookMisses = 0;
+      lastLookedAt = now;
+    } else if (++lookMisses >= 2) {
+      lookingSince = null;
+      stareHandled = false;
+    }
+    if (lookingSince !== null && !stareHandled && now - lookingSince >= stareMs) {
+      stareHandled = true;
+      handleStare();
+    }
+    checkBossMode(now);
+  }
+
+  /** The owner stared at the bears for a few seconds. */
+  function handleStare(): void {
+    const now = performance.now();
+    lastLookedAt = now;
+    if (napLocked || ownerAway || ownerEyesShut || isHidden() || exitStartedAt !== null) return;
+    if (unwatchedSlacking || noticing || isSlackingOff()) {
+      // Caught slacking.
+      unwatchedSlacking = false;
+      noticeBeingWatched();
+      return;
+    }
+    // Working: look back and smile (not while they eat, drink, switch or rub cheeks).
+    if (activeIdle || idleExit || characterSwitch || entranceStartedAt !== null || restReminder) return;
+    if (now - lastGreetAt < greetCooldownMs) return;
+    greetStartedAt = now;
+    lastGreetAt = now;
+    scheduleMotion();
+    publishPresence();
+  }
+
+  function checkBossMode(now: number): void {
+    if (!gazeModel.ready || !cameraEnabled || unwatchedSlacking || ownerAway || ownerEyesShut || napLocked
+      || isHidden() || exitStartedAt !== null || isManualInteractionActive() || calibration) return;
+    if (now - lastLookedAt < bossIdleMs) return;
+    unwatchedSlacking = true;
+    startSlackingUnwatched(now, null);
+    publishPresence();
+  }
+
+  /** 0 … 1 … 0 over greetMs while the bears smile back at the owner. */
+  function greetAmount(now: number): number | undefined {
+    if (greetStartedAt === null) return undefined;
+    const elapsed = now - greetStartedAt;
+    if (elapsed >= greetMs || activeIdle || idleExit) {
+      greetStartedAt = null;
+      return undefined;
+    }
+    return Math.min(1, elapsed / 250, (greetMs - elapsed) / 350);
+  }
+
+  function showCalibrationLabel(text: string | null): void {
+    let label = document.querySelector<HTMLDivElement>('#gaze-calibration');
+    if (!text) {
+      label?.remove();
+      return;
+    }
+    if (!label) {
+      label = document.createElement('div');
+      label.id = 'gaze-calibration';
+      label.setAttribute('role', 'status');
+      document.body.append(label);
+    }
+    label.textContent = text;
+  }
+
+  const wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+
+  /** Hop the pet around the screens; the owner looks at it at each spot. */
+  async function runGazeCalibration(): Promise<void> {
+    if (calibration) return;
+    if (!tauri || !cameraPresence?.isRunning || cameraStatus.status !== 'watching') {
+      gazeMessage = 'Turn on Camera Presence and wait until the camera is watching, then try again.';
+      publishPresence();
+      return;
+    }
+    const geometry = await refreshGeometry();
+    if (!geometry || !geometry.monitors.length) {
+      gazeMessage = 'Could not read the screen layout.';
+      publishPresence();
+      return;
+    }
+    const { core } = tauri;
+    const home = { x: geometry.pet.x, y: geometry.pet.y };
+    const { width, height } = geometry.pet;
+    const targets = calibrationTargets(geometry.monitors);
+    calibration = { step: 0, total: targets.length, collecting: false, target: null, samples: [] };
+    gazeMessage = undefined;
+    const current = calibration;
+    try {
+      for (let step = 0; step < targets.length; step++) {
+        const target = targets[step]!;
+        current.step = step;
+        current.collecting = false;
+        await core.invoke('move_pet_window', { x: target.x - width / 2, y: target.y - height / 2 });
+        showCalibrationLabel(t('Look at me! {step}/{total}', { step: step + 1, total: targets.length }));
+        publishPresence();
+        await wait(calibrationSettleMs);
+        // The system may have nudged the window (screen edges): use where it really is.
+        await refreshGeometry();
+        current.target = petCenter() ?? target;
+        current.collecting = true;
+        await wait(calibrationCollectMs);
+      }
+    } catch (error) {
+      console.error('Gaze calibration failed', error);
+    } finally {
+      current.collecting = false;
+      showCalibrationLabel(null);
+      await core.invoke('move_pet_window', home).catch(console.error);
+      void refreshGeometry();
+    }
+    const ok = gazeModel.setCalibration(current.samples);
+    saveGazeModel();
+    calibration = null;
+    lastLookedAt = performance.now();
+    gazeMessage = ok ? undefined : 'Calibration did not get enough good samples. Keep your face in view and try again.';
+    publishPresence();
+  }
+
   /** Someone is watching again: keep slacking for caughtDelayMs, then get caught. */
   function startNoticing(): void {
+    lastLookedAt = performance.now();
     if (!napLocked && !isHidden() && exitStartedAt === null && cameraEnabled) {
       // Keep slacking for a moment before realising someone is watching.
       noticing = true;
@@ -1549,6 +1768,8 @@ async function startBearScene(
   /** A click on the pet: the only thing that ends a locked nap. */
   function wakeByTouch(): void {
     cancelNoticing();
+    unwatchedSlacking = false;
+    lastLookedAt = performance.now();
     napLocked = false;
     ownerAway = false;
     cameraPresence?.markPresent();
@@ -1579,6 +1800,8 @@ async function startBearScene(
       ownerAsleep = false;
       ownerOnPhone = false;
       ownerEyesShut = false;
+      unwatchedSlacking = false;
+      gazeOnPet = false;
       cameraDiagnostics = '';
       handleOwnerBack();
       cancelNoticing();
@@ -1596,8 +1819,9 @@ async function startBearScene(
       onOwnerAsleep: handleOwnerAsleep,
       onOwnerEyesShut: handleOwnerEyesShut,
       onOwnerOnPhone: handleOwnerOnPhone,
+      onGaze: handleGaze,
       onDiagnostics: (summary) => {
-        cameraDiagnostics = summary;
+        cameraDiagnostics = gazeModel.ready ? `${summary} · gaze ${gazeOnPet ? 'on pet' : 'elsewhere'}` : summary;
         publishPresence();
       },
       onStatus: (next, detail) => {
@@ -1856,7 +2080,7 @@ async function startBearScene(
     const handsMoving = updateScene(seconds);
     const idleEntering = !isHidden() && activeIdle !== null
       && time - activeIdle.startedAt < idleEnterDuration(activeIdle.kind);
-    const interacting = keysMoving || mouseButtonsMoving || handsMoving || sweat !== null
+    const interacting = keysMoving || mouseButtonsMoving || handsMoving || sweat !== null || greetStartedAt !== null
       || canvasProjections.length > 0 || mouseClickEffects.length > 0
       || Boolean(activeVectorRuntime?.controller.isAnimating);
     // Once exit has taken over, an interrupted switch or idle action must
@@ -2341,7 +2565,14 @@ async function startBearScene(
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null) return;
-    if ((napLocked || ownerAway || noticing) && inputEnabled && !isHidden()) {
+    // Clicking the pet means looking at it: a free calibration sample for the eye tracker.
+    const center = petCenter();
+    if (lastGaze && center && performance.now() - lastGaze.at < 1_500 && !calibration) {
+      gazeModel.addClick(lastGaze.features, center);
+      saveGazeModel();
+    }
+    lastLookedAt = performance.now();
+    if ((napLocked || ownerAway || noticing || unwatchedSlacking) && inputEnabled && !isHidden()) {
       wakeByTouch();
       return;
     }
@@ -2695,6 +2926,9 @@ async function startBearScene(
         triggerInteraction(payload.actionId);
       }
     });
+    void petWindow.listen('pet-gaze-calibrate', () => {
+      void runGazeCalibration();
+    });
     void petWindow.listen('pet-exit', () => {
       if (exitStartedAt !== null) return;
       activation.beginExit();
@@ -2805,6 +3039,13 @@ async function startBearScene(
         sleep: () => handleOwnerAsleep(true),
         phone: (on = true) => handleOwnerOnPhone(on),
         eyes: (shut = true) => handleOwnerEyesShut(shut),
+        stare: () => handleStare(),
+        boss: () => {
+          // Pretend nobody looked at the bears for bossIdleMs (works without a calibrated tracker).
+          unwatchedSlacking = true;
+          startSlackingUnwatched(performance.now(), null);
+          publishPresence();
+        },
         wake: () => handleOwnerAsleep(false),
         state: () => ({ ownerAway, ownerEyesShut, napLocked, ownerAsleep, ownerOnPhone, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
       },
