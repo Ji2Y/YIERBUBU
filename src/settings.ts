@@ -18,6 +18,9 @@ import {
   type PreferenceChange,
   type RestReminderPreferences,
   type UpdateMode,
+  type CameraTiming,
+  defaultCameraTiming,
+  normalizeCameraTiming,
 } from './desktopApi';
 import { getLanguage, isLanguage, setLanguage, t, translatePage } from './i18n';
 import { defaultKeyboardLayout, isKeyboardLayout } from './keyboard';
@@ -69,6 +72,8 @@ const cameraPresenceInput = document.querySelector<HTMLInputElement>('input[name
 const cameraPresenceStatus = document.querySelector<HTMLParagraphElement>('#camera-presence-status')!;
 const cameraPresenceDiagnostics = document.querySelector<HTMLParagraphElement>('#camera-presence-diagnostics')!;
 const gazeCalibrateAction = document.querySelector<HTMLButtonElement>('#gaze-calibrate-action')!;
+const cameraTimingInputs = [...document.querySelectorAll<HTMLInputElement>('.camera-timing-input')];
+let savedCameraTiming: CameraTiming = { ...defaultCameraTiming };
 const gazeStatusLine = document.querySelector<HTMLParagraphElement>('#gaze-status')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
 const linuxInputLabels: Record<LinuxInputStatus, string> = {
@@ -418,6 +423,15 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
   savedRestReminder = preferences.restReminder ?? defaultRestReminder;
   displayRestReminder(savedRestReminder);
   displayCameraStatus();
+  savedCameraTiming = normalizeCameraTiming(preferences.cameraTiming);
+  displayCameraTiming(savedCameraTiming);
+}
+
+function displayCameraTiming(timing: CameraTiming): void {
+  for (const input of cameraTimingInputs) {
+    const key = input.dataset.timing as keyof CameraTiming;
+    input.value = String(timing[key]);
+  }
 }
 
 function showError(message: string, error?: unknown): void {
@@ -651,6 +665,22 @@ switchBuiltinAction.addEventListener('click', () => {
 
 form.addEventListener('submit', (event) => event.preventDefault());
 form.addEventListener('change', (event) => {
+  if (event.target instanceof HTMLInputElement && cameraTimingInputs.includes(event.target)) {
+    if (!event.target.reportValidity()) {
+      displayCameraTiming(savedCameraTiming);
+      return;
+    }
+    const value = { ...savedCameraTiming };
+    for (const input of cameraTimingInputs) {
+      const key = input.dataset.timing as keyof CameraTiming;
+      if (Number.isInteger(input.valueAsNumber)) value[key] = input.valueAsNumber;
+    }
+    saving = saving.then(async () => {
+      if (await savePreference({ kind: 'cameraTiming', value })) savedCameraTiming = value;
+      else displayCameraTiming(savedCameraTiming);
+    });
+    return;
+  }
   if (event.target === restReminderEnabled || event.target === restReminderMinutes || event.target === restReminderCondition) {
     if (event.target === restReminderMinutes && !restReminderMinutes.reportValidity()) {
       restReminderMinutes.value = String(savedRestReminder.minutes);

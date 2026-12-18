@@ -258,6 +258,37 @@ h2 {
   font-size: 13px;
 }
 
+.camera-timing-title {
+  margin: 4px 0 0;
+  color: #725347;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.camera-timing .switch-row {
+  font-size: 14px;
+}
+
+.camera-timing-field {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.switch-row .camera-timing-input {
+  box-sizing: border-box;
+  width: 70px;
+  height: auto;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid #e3d4cd;
+  border-radius: 7px;
+  background: #f3e8e0;
+  color: inherit;
+  font: inherit;
+}
+
 #gaze-status {
   margin: 0 0 8px;
   color: #725347;

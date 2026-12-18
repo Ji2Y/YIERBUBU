@@ -16,6 +16,43 @@ export interface RestReminderPreferences {
   condition: 'noFishing' | 'interval';
 }
 
+/** How quickly the bears react to the camera, in seconds (Settings → Camera Presence). */
+export interface CameraTiming {
+  /** At the desk but not typing → start slacking. */
+  idleSeconds: number;
+  /** Not looked at (eye tracking) → slack even while the owner types. */
+  unwatchedSeconds: number;
+  /** Eyes closed or covered → start slacking. */
+  eyesClosedSeconds: number;
+  /** Back / looking again → caught after this long. */
+  noticeSeconds: number;
+}
+
+export const defaultCameraTiming: Readonly<CameraTiming> = {
+  idleSeconds: 60,
+  unwatchedSeconds: 120,
+  eyesClosedSeconds: 3,
+  noticeSeconds: 3,
+};
+
+/** Allowed range per timing; the same limits are enforced by the desktop settings file. */
+export const cameraTimingLimits: Readonly<Record<keyof CameraTiming, readonly [number, number]>> = {
+  idleSeconds: [5, 3600],
+  unwatchedSeconds: [10, 3600],
+  eyesClosedSeconds: [1, 60],
+  noticeSeconds: [0, 60],
+};
+
+export function normalizeCameraTiming(value: Partial<CameraTiming> | undefined | null): CameraTiming {
+  const result = { ...defaultCameraTiming };
+  for (const key of Object.keys(cameraTimingLimits) as (keyof CameraTiming)[]) {
+    const raw = value?.[key];
+    const [min, max] = cameraTimingLimits[key];
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= min && raw <= max) result[key] = raw;
+  }
+  return result;
+}
+
 export const defaultRestReminder: Readonly<RestReminderPreferences> = {
   enabled: false,
   minutes: 30,
@@ -34,6 +71,8 @@ export interface PetPreferences {
   restReminder: RestReminderPreferences;
   /** Watch the webcam for the owner (away → slack off / nap, eating / drinking → snack along). */
   cameraPresence?: boolean;
+  /** Missing in settings saved by older versions (defaults). */
+  cameraTiming?: CameraTiming;
   /** UI language; missing in settings saved by older versions (English). */
   language?: Language;
 }

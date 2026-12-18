@@ -193,7 +193,7 @@ export class PresenceTracker {
   private readonly awayAfterMs: number;
   private readonly returnSamples: number;
   private readonly asleepAfterMs: number;
-  private readonly eyesShutAfterMs: number;
+  private eyesShutAfterMs: number;
   eyesShut = false;
   private eyesBaseline = eyesBaselineStart;
   private eyesCoveredAt = -Infinity;
@@ -214,6 +214,10 @@ export class PresenceTracker {
     this.returnSamples = options.returnSamples ?? 2;
     this.asleepAfterMs = options.asleepAfterMs ?? 10_000;
     this.eyesShutAfterMs = options.eyesShutAfterMs ?? 3_000;
+  }
+
+  setEyesShutAfter(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) this.eyesShutAfterMs = ms;
   }
 
   /** Forget history, e.g. after the camera restarts. The owner is assumed present. */

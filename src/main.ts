@@ -42,9 +42,9 @@ import {
   showKeyProjection, type CanvasKeyProjection,
 } from './keyProjection';
 import {
-  defaultRestReminder, tauri,
+  defaultCameraTiming, normalizeCameraTiming, defaultRestReminder, tauri,
   type CharacterActivationRequest, type CharacterSelectionSnapshot, type PassThroughCursor,
-  type PetPreferences, type PetSettings, type ValidatedPackPayload,
+  type CameraTiming, type PetPreferences, type PetSettings, type ValidatedPackPayload,
 } from './desktopApi';
 import {
   drawRestReminderButton, drawRestReminderTitle, positionRestReminderButton, restReminderButtonDelayMs,
@@ -102,14 +102,10 @@ type PetAction =
 const petWindow = tauri?.window.getCurrentWindow();
 // While the owner is away (camera), a nap only ends when the pet is clicked.
 const awayNapAfterMs = 3 * 60_000;
-// Back from a break while the pet slacks off: it notices it is being watched after this long…
-const caughtDelayMs = 3_000;
-// …and sweats for this long.
+// Caught slacking: the bears sweat for this long.
 const caughtSweatMs = 1_700;
 // Eye tracking: staring at the pet this long counts as "looking at it"…
 const stareMs = 3_000;
-// …and not looking at it for this long (once calibrated) lets the bears slack off even while you type.
-const bossIdleMs = 120_000;
 // "Look back and smile" when you stare at them while they work.
 const greetMs = 1_800;
 const greetCooldownMs = 20_000;
@@ -126,8 +122,6 @@ function loadGazeModel(): GazeModel {
   }
 }
 
-// With the camera on, the owner sitting there without working this long counts as procrastinating.
-const cameraIdleDelayMs = 60_000;
 // Where the camera saw the owner snacking → which built-in action the pet plays along with.
 function snackActionFor(activity: ActivitySighting): ShortIdleKind {
   // A mug is hot tea; a bottle, a glass or anything we could not recognise is bubble tea.
@@ -359,6 +353,7 @@ async function startBearScene(
   // `?camera` in the browser preview turns the camera feature on; `?camera=sim` (dev) fakes it.
   const cameraParam = new URLSearchParams(location.search).get('camera');
   let cameraPresenceWanted = cameraParam !== null && cameraParam !== 'sim';
+  let cameraTiming: CameraTiming = { ...defaultCameraTiming };
   const cadence = new MotionCadence();
   let adaptive = false;
   const displayContext = ctx;
@@ -523,6 +518,7 @@ async function startBearScene(
       }
       projectionEnabled = settings.preferences.keyProjection;
       cameraPresenceWanted = settings.preferences.cameraPresence === true;
+      cameraTiming = normalizeCameraTiming(settings.preferences.cameraTiming);
       restPreferences = settings.preferences.restReminder ?? defaultRestReminder;
       workstation.devicesFacePet = settings.preferences.devicesFacePet;
       passThroughCursor = settings.passThroughCursor ?? null;
@@ -1444,7 +1440,8 @@ async function startBearScene(
   }
 
   function longIdleDelay(): number {
-    return cameraEnabled && !ownerAway ? Math.min(idleDelayMs, cameraIdleDelayMs) : idleDelayMs;
+    // With the camera on, the owner sitting there without working counts as procrastinating sooner.
+    return cameraEnabled && !ownerAway ? Math.min(idleDelayMs, cameraTiming.idleSeconds * 1_000) : idleDelayMs;
   }
 
   function noteOwnerInput(): void {
@@ -1683,7 +1680,8 @@ async function startBearScene(
   function checkBossMode(now: number): void {
     if (!gazeModel.ready || !cameraEnabled || unwatchedSlacking || ownerAway || ownerEyesShut || napLocked
       || isHidden() || exitStartedAt !== null || isManualInteractionActive() || calibration) return;
-    if (now - lastLookedAt < bossIdleMs) return;
+    // Not looked at for this long (once calibrated): slack off even while the owner types.
+    if (now - lastLookedAt < cameraTiming.unwatchedSeconds * 1_000) return;
     unwatchedSlacking = true;
     startSlackingUnwatched(now, null);
     publishPresence();
@@ -1769,14 +1767,14 @@ async function startBearScene(
     publishPresence();
   }
 
-  /** Someone is watching again: keep slacking for caughtDelayMs, then get caught. */
+  /** Someone is watching again: keep slacking for a few seconds (setting), then get caught. */
   function startNoticing(): void {
     lastLookedAt = performance.now();
     if (!napLocked && !isHidden() && exitStartedAt === null && cameraEnabled) {
       // Keep slacking for a moment before realising someone is watching.
       noticing = true;
       window.clearTimeout(caughtTimer);
-      caughtTimer = window.setTimeout(noticeBeingWatched, caughtDelayMs);
+      caughtTimer = window.setTimeout(noticeBeingWatched, cameraTiming.noticeSeconds * 1_000);
     } else if (!napLocked && !isHidden() && exitStartedAt === null) {
       wakeFromIdle();
     }
@@ -1850,6 +1848,7 @@ async function startBearScene(
       },
     });
     cameraPresence.setSuspended(isHidden());
+    cameraPresence.setEyesShutAfter(cameraTiming.eyesClosedSeconds * 1_000);
     void cameraPresence.start();
   }
 
@@ -2879,6 +2878,8 @@ async function startBearScene(
       }
       setProjectionEnabled(payload.keyProjection);
       setRestPreferences(payload.restReminder);
+      cameraTiming = normalizeCameraTiming(payload.cameraTiming);
+      cameraPresence?.setEyesShutAfter(cameraTiming.eyesClosedSeconds * 1_000);
       setCameraPresence(payload.cameraPresence === true);
       if (payload.language && setLanguage(payload.language)) applyLanguage();
     });

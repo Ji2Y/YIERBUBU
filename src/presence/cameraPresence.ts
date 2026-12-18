@@ -276,6 +276,11 @@ export class CameraPresence {
     this.emit(this.tracker.noteInput(performance.now()));
   }
 
+  /** How long closed or covered eyes take to count as "nobody watching". */
+  setEyesShutAfter(ms: number): void {
+    this.tracker.setEyesShutAfter(ms);
+  }
+
   /** Pause sampling (e.g. while the pet is hidden) without releasing the camera. */
   setSuspended(suspended: boolean): void {
     this.suspended = suspended;

@@ -97,6 +97,11 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
 - Native commands `pet_screen_geometry`, `move_pet_window`, `request_gaze_calibration` (logical coordinates).
 - Tests: `node scripts/check-gaze.mjs`.
 
+## 9. Adjustable camera timings
+
+- Settings → Camera Presence → Timing: idle before slacking (60 s), not looked at (120 s), eyes closed (3 s),
+  notice delay (3 s). Stored in the Rust settings file (`cameraTiming`, validated ranges), applied live.
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;

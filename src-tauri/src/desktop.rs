@@ -116,6 +116,40 @@ pub struct RestReminder {
     condition: RestReminderCondition,
 }
 
+/// How quickly the bears react to what the camera sees, in seconds.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CameraTiming {
+    /// Owner at the desk but not typing → start slacking.
+    idle_seconds: u16,
+    /// Owner has not looked at the pet (eye tracking) → slack even while typing.
+    unwatched_seconds: u16,
+    /// Owner's eyes closed or covered → start slacking.
+    eyes_closed_seconds: u16,
+    /// Owner back / looking again → get caught after this long.
+    notice_seconds: u16,
+}
+
+impl Default for CameraTiming {
+    fn default() -> Self {
+        Self {
+            idle_seconds: 60,
+            unwatched_seconds: 120,
+            eyes_closed_seconds: 3,
+            notice_seconds: 3,
+        }
+    }
+}
+
+impl CameraTiming {
+    fn is_valid(&self) -> bool {
+        (5..=3600).contains(&self.idle_seconds)
+            && (10..=3600).contains(&self.unwatched_seconds)
+            && (1..=60).contains(&self.eyes_closed_seconds)
+            && self.notice_seconds <= 60
+    }
+}
+
 impl Default for RestReminder {
     fn default() -> Self {
         Self {
@@ -139,6 +173,7 @@ struct Preferences {
     update_mode: UpdateMode,
     rest_reminder: RestReminder,
     camera_presence: bool,
+    camera_timing: CameraTiming,
     language: crate::i18n::Language,
 }
 
@@ -155,6 +190,7 @@ impl Default for Preferences {
             update_mode: UpdateMode::Manual,
             rest_reminder: RestReminder::default(),
             camera_presence: false,
+            camera_timing: CameraTiming::default(),
             language: crate::i18n::Language::En,
         }
     }
@@ -173,6 +209,7 @@ pub enum PreferenceChange {
     UpdateMode(UpdateMode),
     RestReminder(RestReminder),
     CameraPresence(bool),
+    CameraTiming(CameraTiming),
     Language(crate::i18n::Language),
     #[cfg(target_os = "macos")]
     OverFullscreen(bool),
@@ -838,6 +875,12 @@ pub fn set_pet_preference(
         PreferenceChange::KeyboardLayout(value) => file.saved.preferences.keyboard_layout = value,
         PreferenceChange::UpdateMode(value) => file.saved.preferences.update_mode = value,
         PreferenceChange::CameraPresence(value) => file.saved.preferences.camera_presence = value,
+        PreferenceChange::CameraTiming(value) => {
+            if !value.is_valid() {
+                return Err(tr("Camera timings are out of range").into());
+            }
+            file.saved.preferences.camera_timing = value;
+        }
         PreferenceChange::Language(value) => file.saved.preferences.language = value,
         PreferenceChange::RestReminder(value) => {
             if value.minutes == 0 {
@@ -887,6 +930,7 @@ pub fn set_pet_preference(
             | PreferenceChange::DevicesFacePet(_)
             | PreferenceChange::KeyboardLayout(_)
             | PreferenceChange::CameraPresence(_)
+            | PreferenceChange::CameraTiming(_)
             | PreferenceChange::Language(_)
     ) {
         app.emit("pet-preferences", preferences)
@@ -3627,6 +3671,27 @@ mod windows_topmost {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn camera_timing_defaults_and_validation() {
+        let partial: Preferences =
+            serde_json::from_str(r#"{"cameraTiming":{"idleSeconds":30}}"#).unwrap();
+        assert_eq!(partial.camera_timing.idle_seconds, 30);
+        assert_eq!(partial.camera_timing.notice_seconds, 3);
+        let legacy: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.camera_timing, CameraTiming::default());
+        assert!(CameraTiming::default().is_valid());
+        assert!(!CameraTiming {
+            idle_seconds: 1,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+        assert!(!CameraTiming {
+            notice_seconds: 61,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+    }
+
     use super::*;
 
     #[cfg(target_os = "macos")]

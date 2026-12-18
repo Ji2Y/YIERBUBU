@@ -154,6 +154,7 @@ fn zh(english: &str) -> Option<&'static str> {
         "This size is not supported" => "不支持这个尺寸",
         "Opacity must be between 10% and 100%" => "透明度需在 10% 到 100% 之间",
         "Reminder interval must be at least 1 minute" => "提醒间隔至少为 1 分钟",
+        "Camera timings are out of range" => "摄像头时间设置超出范围",
         "Eat Cup Noodles" => "吃泡面",
         "Eat Drumstick" => "吃鸡腿",
         "Drink Hot Tea" => "喝热茶",

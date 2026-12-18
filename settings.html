@@ -134,6 +134,37 @@
             <p id="camera-presence-rule">They copy you: while you type they type, when you procrastinate or pick up your phone they slack off, and when you eat or drink they snack too. If you leave or doze off they nap, and only a click on the pet wakes that nap. Typing always counts as being here. Video is analysed on this device only and never saved.</p>
             <p id="camera-presence-status" role="status" hidden></p>
             <p id="camera-presence-diagnostics" data-no-i18n hidden></p>
+            <div class="camera-timing">
+              <p class="camera-timing-title">Timing</p>
+              <label class="switch-row">
+                Slack off when you stop working for
+                <span class="camera-timing-field">
+                  <input type="number" class="camera-timing-input" data-timing="idleSeconds" min="5" max="3600" step="1" required>
+                  s
+                </span>
+              </label>
+              <label class="switch-row">
+                Slack off when you have not looked at them for
+                <span class="camera-timing-field">
+                  <input type="number" class="camera-timing-input" data-timing="unwatchedSeconds" min="10" max="3600" step="1" required>
+                  s
+                </span>
+              </label>
+              <label class="switch-row">
+                Slack off when your eyes are closed for
+                <span class="camera-timing-field">
+                  <input type="number" class="camera-timing-input" data-timing="eyesClosedSeconds" min="1" max="60" step="1" required>
+                  s
+                </span>
+              </label>
+              <label class="switch-row">
+                Notice you are back after
+                <span class="camera-timing-field">
+                  <input type="number" class="camera-timing-input" data-timing="noticeSeconds" min="0" max="60" step="1" required>
+                  s
+                </span>
+              </label>
+            </div>
             <div class="switch-row">
               <span>Eye tracking</span>
               <button type="button" id="gaze-calibrate-action" aria-describedby="gaze-status">Calibrate</button>
