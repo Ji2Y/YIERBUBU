@@ -61,6 +61,7 @@ jobs:
           node scripts/check-character-behavior.mjs
           node scripts/check-vector-pack-runtime.mjs
           node scripts/check-activation-transactions.mjs
+          node scripts/check-headphones.mjs
           node scripts/check-desktop-ui.mjs
           node scripts/check-pack-stress-and-recovery.mjs
           node scripts/check-author-walkthrough.mjs

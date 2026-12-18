@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value};
 
 use super::{
-    MemberSummary, MenuActionSummary, PackError, PackSummary, ValidatedPackPayload, ValidationIssue,
+    AccessorySummary, AccessoryVariantSummary, MemberSummary, MenuActionSummary, PackError,
+    PackSummary, ValidatedPackPayload, ValidationIssue,
 };
 
 const PACK_API_VERSION: u64 = 1;
@@ -26,6 +27,8 @@ const MAX_DEFORMERS_PER_LAYER: usize = 16;
 const MAX_DEFORMER_POINTS: usize = 64;
 const MAX_DEFORMER_OFFSET: f64 = 200.0;
 const MAX_PROPS_PER_MEMBER: usize = 16;
+const MAX_ACCESSORIES_PER_MEMBER: usize = 16;
+const MAX_ACCESSORY_VARIANTS: usize = 16;
 const MAX_CUSTOM_ANCHORS: usize = 16;
 const MAX_TRANSITION_DURATION_MS: f64 = 10_000.0;
 const MAX_TRANSITION_FRAMES: u64 = 600;
@@ -519,6 +522,7 @@ struct ModelIndex {
     morphs_by_layer: BTreeMap<String, HashSet<String>>,
     prop_ids: HashSet<String>,
     hit_area_ids: HashSet<String>,
+    accessories: Vec<AccessorySummary>,
 }
 
 fn validate_model(
@@ -1227,6 +1231,283 @@ fn validate_model(
                         &format!("{item_field}.shapes"),
                         &mut command_budget,
                     );
+                }
+            }
+        }
+    }
+
+    // accessories (optional wearable accessory declarations)
+    if let Some(acc_val) = obj.get("accessories") {
+        let a_field = format!("{field_prefix}.accessories");
+        match acc_val.as_array() {
+            None => issues.push(ValidationIssue::new(
+                "ERR_INVALID_TYPE",
+                a_field,
+                "accessories must be an array",
+            )),
+            Some(arr) if arr.len() > MAX_ACCESSORIES_PER_MEMBER => {
+                issues.push(ValidationIssue::new(
+                    "ERR_LIMIT_EXCEEDED",
+                    a_field,
+                    format!("accessories exceeds {MAX_ACCESSORIES_PER_MEMBER}"),
+                ));
+            }
+            Some(arr) => {
+                let mut seen_acc_ids = HashSet::new();
+                for (i, item) in arr.iter().enumerate() {
+                    let item_field = format!("{a_field}[{i}]");
+                    let Some(a_obj) = item.as_object() else {
+                        issues.push(ValidationIssue::new(
+                            "ERR_INVALID_TYPE",
+                            item_field,
+                            "accessory must be an object",
+                        ));
+                        continue;
+                    };
+                    let id = match a_obj.get("id").and_then(Value::as_str) {
+                        Some(id) if is_valid_ident(id) => {
+                            if !seen_acc_ids.insert(id.to_string()) {
+                                issues.push(ValidationIssue::new(
+                                    "ERR_DUPLICATE_ID",
+                                    format!("{item_field}.id"),
+                                    format!("Duplicate accessory id \"{id}\""),
+                                ));
+                                continue;
+                            }
+                            id.to_string()
+                        }
+                        _ => {
+                            issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                format!("{item_field}.id"),
+                                "Invalid accessory id",
+                            ));
+                            continue;
+                        }
+                    };
+                    let label = match a_obj.get("label").and_then(Value::as_str) {
+                        Some(s) if !s.trim().is_empty() && s.len() <= MAX_STRING_LENGTH => {
+                            Some(s.trim().to_string())
+                        }
+                        _ => {
+                            issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                format!("{item_field}.label"),
+                                "Accessory label must be a non-empty string",
+                            ));
+                            None
+                        }
+                    };
+                    let z_ok = a_obj
+                        .get("z")
+                        .and_then(Value::as_str)
+                        .map(|z| SUPPORTED_LAYER_BUCKETS.contains(&z))
+                        .unwrap_or(false);
+                    if !z_ok {
+                        issues.push(ValidationIssue::new(
+                            "ERR_INVALID_TYPE",
+                            format!("{item_field}.z"),
+                            "Invalid accessory z bucket",
+                        ));
+                    }
+                    if let Some(anchor_val) = a_obj.get("anchor") {
+                        let ok = anchor_val
+                            .as_str()
+                            .map(|a| valid_anchor_names.contains(a))
+                            .unwrap_or(false);
+                        if !ok {
+                            issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                format!("{item_field}.anchor"),
+                                "Accessory references unknown anchor",
+                            ));
+                        }
+                    }
+                    if let Some(layer_val) = a_obj.get("layerId") {
+                        let ok = layer_val
+                            .as_str()
+                            .map(|l| index.layer_ids.contains(l))
+                            .unwrap_or(false);
+                        if !ok {
+                            issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                format!("{item_field}.layerId"),
+                                "Accessory references unknown layerId",
+                            ));
+                        }
+                    }
+                    if let Some(pivot) = a_obj.get("pivot") {
+                        let ok = pivot
+                            .as_array()
+                            .map(|p| p.len() == 2 && is_coord(&p[0]) && is_coord(&p[1]))
+                            .unwrap_or(false);
+                        if !ok {
+                            issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                format!("{item_field}.pivot"),
+                                "accessory pivot must be [x, y] finite coords",
+                            ));
+                        }
+                    }
+                    let mut common_variant_keys: Option<HashSet<String>> = None;
+                    let mut variants = Vec::new();
+                    let mut seen_vids = HashSet::new();
+                    if let Some(vars_val) = a_obj.get("variants") {
+                        let v_field = format!("{item_field}.variants");
+                        match vars_val.as_array() {
+                            None => issues.push(ValidationIssue::new(
+                                "ERR_INVALID_TYPE",
+                                v_field,
+                                "accessory variants must be an array",
+                            )),
+                            Some(varr) if varr.len() > MAX_ACCESSORY_VARIANTS => {
+                                issues.push(ValidationIssue::new(
+                                    "ERR_LIMIT_EXCEEDED",
+                                    v_field,
+                                    format!("accessory variants exceeds {MAX_ACCESSORY_VARIANTS}"),
+                                ));
+                            }
+                            Some(varr) => {
+                                for (vi, rv) in varr.iter().enumerate() {
+                                    let vf = format!("{v_field}[{vi}]");
+                                    let Some(v_obj) = rv.as_object() else {
+                                        issues.push(ValidationIssue::new(
+                                            "ERR_INVALID_TYPE",
+                                            vf,
+                                            "accessory variant must be an object",
+                                        ));
+                                        continue;
+                                    };
+                                    let vid = match v_obj.get("id").and_then(Value::as_str) {
+                                        Some(s) if is_valid_ident(s) => {
+                                            if !seen_vids.insert(s.to_string()) {
+                                                issues.push(ValidationIssue::new(
+                                                    "ERR_DUPLICATE_ID",
+                                                    format!("{vf}.id"),
+                                                    format!("Duplicate accessory variant id \"{s}\""),
+                                                ));
+                                                continue;
+                                            }
+                                            s.to_string()
+                                        }
+                                        _ => {
+                                            issues.push(ValidationIssue::new(
+                                                "ERR_INVALID_TYPE",
+                                                format!("{vf}.id"),
+                                                "Invalid accessory variant id",
+                                            ));
+                                            continue;
+                                        }
+                                    };
+                                    let v_label = match v_obj.get("label").and_then(Value::as_str) {
+                                        Some(s) if !s.trim().is_empty() && s.len() <= MAX_STRING_LENGTH => {
+                                            s.trim().to_string()
+                                        }
+                                        _ => {
+                                            issues.push(ValidationIssue::new(
+                                                "ERR_INVALID_TYPE",
+                                                format!("{vf}.label"),
+                                                "Accessory variant label must be non-empty",
+                                            ));
+                                            continue;
+                                        }
+                                    };
+                                    let swatch = match v_obj.get("swatch") {
+                                        None => None,
+                                        Some(sv) => match sv.as_str() {
+                                            Some(s) if is_valid_hex_color(s) => Some(s.to_string()),
+                                            _ => {
+                                                issues.push(ValidationIssue::new(
+                                                    "ERR_INVALID_COLOR",
+                                                    format!("{vf}.swatch"),
+                                                    "Invalid variant swatch hex color",
+                                                ));
+                                                None
+                                            }
+                                        },
+                                    };
+                                    let mut variant_keys = HashSet::new();
+                                    if let Some(vp_val) = v_obj.get("palette") {
+                                        match vp_val.as_object() {
+                                            None => issues.push(ValidationIssue::new(
+                                                "ERR_INVALID_TYPE",
+                                                format!("{vf}.palette"),
+                                                "variant palette must be an object",
+                                            )),
+                                            Some(vp_map) if vp_map.len() > MAX_PALETTE_ENTRIES => {
+                                                issues.push(ValidationIssue::new(
+                                                    "ERR_LIMIT_EXCEEDED",
+                                                    format!("{vf}.palette"),
+                                                    "variant palette exceeds limit",
+                                                ));
+                                            }
+                                            Some(vp_map) => {
+                                                for (pk, pv) in vp_map {
+                                                    if !is_valid_ident(pk)
+                                                        || !pv.as_str().map(is_valid_hex_color).unwrap_or(false)
+                                                    {
+                                                        issues.push(ValidationIssue::new(
+                                                            "ERR_INVALID_COLOR",
+                                                            format!("{vf}.palette.{pk}"),
+                                                            "Invalid variant palette entry",
+                                                        ));
+                                                        continue;
+                                                    }
+                                                    variant_keys.insert(pk.clone());
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if let Some(common) = &mut common_variant_keys {
+                                        common.retain(|key| variant_keys.contains(key));
+                                    } else {
+                                        common_variant_keys = Some(variant_keys);
+                                    }
+                                    variants.push(AccessoryVariantSummary {
+                                        id: vid,
+                                        label: v_label,
+                                        swatch,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    let default_variant = match a_obj.get("defaultVariant") {
+                        None => variants.first().map(|v| v.id.clone()),
+                        Some(dv) => match dv.as_str() {
+                            Some(s) if seen_vids.contains(s) => Some(s.to_string()),
+                            _ => {
+                                issues.push(ValidationIssue::new(
+                                    "ERR_INVALID_TYPE",
+                                    format!("{item_field}.defaultVariant"),
+                                    "defaultVariant must match a variant id",
+                                ));
+                                None
+                            }
+                        },
+                    };
+                    // A shape must resolve in every variant. Count its commands only once.
+                    let mut available_colors = palette.clone();
+                    available_colors.extend(common_variant_keys.unwrap_or_default());
+                    validate_shapes(
+                        issues,
+                        a_obj.get("shapes"),
+                        &available_colors,
+                        &format!("{item_field}.shapes"),
+                        &mut command_budget,
+                    );
+                    if let Some(label) = label {
+                        index.accessories.push(AccessorySummary {
+                            id,
+                            label,
+                            default_enabled: a_obj.get("defaultEnabled").and_then(Value::as_bool)
+                                == Some(true),
+                            default_model: None,
+                            models: Vec::new(),
+                            default_variant,
+                            variants,
+                        });
+                    }
                 }
             }
         }
@@ -2133,6 +2414,7 @@ pub fn validate_vector_pack(
                 id: member_id.to_string(),
                 name: m_name,
                 menu_actions,
+                accessories: model_index.accessories.clone(),
                 supported_triggers: trigger_types,
             });
         }
@@ -2468,5 +2750,86 @@ mod tests {
                 .count()
                 >= 2
         );
+    }
+
+    #[test]
+    fn validates_custom_wearable_accessories_and_variants_in_external_packs() {
+        let dir = fixtures_dir().join("sprouts-full");
+        let mut model_a: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("characters/a.json")).unwrap())
+                .unwrap();
+        model_a["accessories"] = serde_json::json!([
+            {
+                "id": "sunglasses",
+                "label": "Sunglasses",
+                "z": "overlay",
+                "defaultEnabled": true,
+                "layerId": "head",
+                "defaultVariant": "classic",
+                "variants": [
+                    { "id": "classic", "label": "Classic Black", "swatch": "#222222", "palette": { "lens": "#1f242c" } },
+                    { "id": "amber", "label": "Amber", "swatch": "#ed9b6c", "palette": { "lens": "#d87b4a" } }
+                ],
+                "shapes": [
+                    { "commands": [["M", 80, 95], ["L", 160, 95], ["L", 155, 115], ["L", 85, 115], ["Z"]], "fill": "lens", "stroke": "ink", "strokeWidth": 3 }
+                ]
+            },
+            {
+                "id": "bow",
+                "label": "Bow",
+                "z": "front",
+                "layerId": "head",
+                "shapes": [
+                    { "commands": [["M", 110, 40], ["L", 130, 40], ["L", 120, 52], ["Z"]], "fill": "#ff7a90" }
+                ]
+            }
+        ]);
+        let model_b: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("characters/b.json")).unwrap())
+                .unwrap();
+        let manifest = serde_json::json!({
+            "apiVersion": 1,
+            "id": "example.accessories",
+            "name": "Accessory Test Pack",
+            "version": "1.0.0",
+            "author": "Tester",
+            "members": [
+                { "id": "m1", "name": "One", "model": "characters/a.json" },
+                { "id": "m2", "name": "Two", "model": "characters/b.json" }
+            ]
+        });
+        let mut models = BTreeMap::new();
+        models.insert("characters/a.json".into(), model_a.clone());
+        models.insert("characters/b.json".into(), model_b.clone());
+        let ok = validate_vector_pack(manifest.clone(), models, None).expect("valid accessories pack");
+        assert_eq!(ok.summary.members[0].accessories.len(), 2);
+        assert_eq!(ok.summary.members[0].accessories[0].id, "sunglasses");
+        assert_eq!(ok.summary.members[0].accessories[0].variants.len(), 2);
+        assert_eq!(ok.summary.members[0].accessories[1].id, "bow");
+        assert!(ok.summary.members[0].accessories[1].variants.is_empty());
+        let summary = serde_json::to_value(&ok.summary).unwrap();
+        let accessories = &summary["members"][0]["accessories"];
+        assert_eq!(accessories[0]["defaultEnabled"], true);
+        assert_eq!(accessories[1]["defaultEnabled"], false);
+
+        let mut incomplete = ok.models;
+        let model = incomplete.get_mut("characters/a.json").unwrap();
+        model["accessories"][0]["variants"][1].as_object_mut().unwrap().remove("palette");
+        let err = validate_vector_pack(manifest.clone(), incomplete.clone(), None).unwrap_err();
+        assert!(err.issues.iter().any(|i| i.code == "ERR_UNKNOWN_PALETTE_COLOR"
+            && i.field.ends_with("accessories[0].shapes[0].fill")));
+        incomplete.get_mut("characters/a.json").unwrap()["palette"]["lens"] = serde_json::json!("#345678");
+        validate_vector_pack(manifest.clone(), incomplete, None).expect("model palette supplies lens");
+
+        // Reject invalid layerId and invalid swatch color
+        let mut bad_model = model_a;
+        bad_model["accessories"][0]["layerId"] = serde_json::json!("missing_layer");
+        bad_model["accessories"][0]["variants"][0]["swatch"] = serde_json::json!("not-hex");
+        let mut bad_models = BTreeMap::new();
+        bad_models.insert("characters/a.json".into(), bad_model);
+        bad_models.insert("characters/b.json".into(), model_b);
+        let err = validate_vector_pack(manifest, bad_models, None).unwrap_err();
+        assert!(err.issues.iter().any(|i| i.field.contains("layerId")));
+        assert!(err.issues.iter().any(|i| i.code == "ERR_INVALID_COLOR"));
     }
 }

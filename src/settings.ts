@@ -1,7 +1,13 @@
 import './settings.css';
+import {
+  BUILTIN_AIRPODS_MAX_ID,
+  accessoryStorageKey,
+  builtinAccessoriesFor,
+  type SavedAccessoryState,
+} from './accessories';
 import { BUILTIN_PACK_ID, legacyCharacterToRef, refToLegacyCharacter } from './characters/builtin/catalog';
 import { sameCharacterRef } from './characters/catalog';
-import type { CharacterRef, MemberSummary, PackSummary } from './characters/types';
+import type { AccessorySummary, CharacterRef, MemberSummary, PackSummary } from './characters/types';
 import {
   defaultRestReminder,
   formatVersion,
@@ -65,6 +71,7 @@ const restReminderMinutes = document.querySelector<HTMLInputElement>('#rest-remi
 const restReminderCondition = document.querySelector<HTMLSelectElement>('#rest-reminder-condition')!;
 const restReminderRule = document.querySelector<HTMLParagraphElement>('#rest-reminder-rule')!;
 const characterPacksPanel = document.querySelector<HTMLElement>('#character-packs-panel')!;
+const appearanceAccessories = document.querySelector<HTMLDivElement>('#appearance-accessories')!;
 const importPackAction = document.querySelector<HTMLButtonElement>('#import-pack-action')!;
 const switchBuiltinAction = document.querySelector<HTMLButtonElement>('#switch-builtin-action')!;
 const packStatus = document.querySelector<HTMLParagraphElement>('#pack-status')!;
@@ -106,6 +113,8 @@ let installedPacks: PackSummary[] = [];
 let activeSelection: CharacterRef = legacyCharacterToRef('一二');
 let activeSelectionVersion = 0;
 let packBusy = false;
+let savedAccessories: Record<string, SavedAccessoryState> = {};
+let savedLegacyHeadphones = false;
 
 function showPackStatus(message: string, tone: 'info' | 'error' = 'info'): void {
   if (!message) {
@@ -142,13 +151,16 @@ function formatCapabilities(members: readonly [MemberSummary, MemberSummary]): s
   };
   const found = new Set<string>();
   let menuCount = 0;
+  let accessoryCount = 0;
   for (const m of members) {
     menuCount += m.menuActions?.length ?? 0;
+    accessoryCount += m.accessories?.length ?? 0;
     for (const trigger of m.supportedTriggers ?? []) {
       found.add(trigger);
     }
   }
   const tags = [t('Basic actions (typing / mouse / sitting / blinking)')];
+  if (accessoryCount > 0) tags.push(t('Accessories ({count})', { count: accessoryCount }));
   for (const key of ['pointer', 'menu', 'idle', 'random', 'restReminder', 'entrance', 'exit']) {
     if (!found.has(key)) continue;
     if (key === 'menu' && menuCount > 0) tags.push(t('Right-click menu ({count})', { count: menuCount }));
@@ -165,8 +177,161 @@ function syncBuiltinRadios(): void {
   switchBuiltinAction.hidden = activeSelection.packId === BUILTIN_PACK_ID;
 }
 
+function activeMemberAccessories(): readonly AccessorySummary[] {
+  if (activeSelection.packId === BUILTIN_PACK_ID) {
+    return builtinAccessoriesFor(refToLegacyCharacter(activeSelection) ?? '一二');
+  }
+  const pack = installedPacks.find((p) => p.id === activeSelection.packId);
+  const member = pack?.members.find((m) => m.id === activeSelection.memberId);
+  return member?.accessories ?? [];
+}
+
+function savedAccessoryStateFor(accessory: AccessorySummary): SavedAccessoryState {
+  const key = accessoryStorageKey(activeSelection.packId, activeSelection.memberId, accessory.id);
+  const saved = savedAccessories[key];
+  if (saved) return saved;
+  if (activeSelection.packId === BUILTIN_PACK_ID && accessory.id === BUILTIN_AIRPODS_MAX_ID) {
+    return { enabled: savedLegacyHeadphones };
+  }
+  return { enabled: accessory.defaultEnabled === true };
+}
+
+function commitAccessoryChange(
+  accessoryId: string,
+  enabled: boolean,
+  explicitModel?: string,
+  explicitVariant?: string,
+): void {
+  const key = accessoryStorageKey(activeSelection.packId, activeSelection.memberId, accessoryId);
+  const prev = savedAccessories[key];
+  const next: SavedAccessoryState = {
+    enabled,
+    ...(explicitModel !== undefined ? { model: explicitModel } : prev?.model ? { model: prev.model } : {}),
+    ...(explicitVariant !== undefined ? { variant: explicitVariant } : prev?.variant ? { variant: prev.variant } : {}),
+  };
+  savedAccessories = { ...savedAccessories, [key]: next };
+  if (activeSelection.packId === BUILTIN_PACK_ID && accessoryId === BUILTIN_AIRPODS_MAX_ID) {
+    savedLegacyHeadphones = enabled;
+  }
+  renderAppearanceAccessories();
+  saving = saving.then(async () => {
+    await savePreference({
+      kind: 'accessory',
+      value: {
+        accessoryId,
+        enabled,
+        ...(explicitModel !== undefined ? { model: explicitModel } : {}),
+        ...(explicitVariant !== undefined ? { variant: explicitVariant } : {}),
+      },
+    });
+  });
+}
+
+function renderAppearanceAccessories(): void {
+  const accessories = activeMemberAccessories();
+  appearanceAccessories.replaceChildren();
+  appearanceAccessories.hidden = accessories.length === 0;
+  if (!accessories.length) return;
+
+  for (const acc of accessories) {
+    const state = savedAccessoryStateFor(acc);
+    const enabled = state.enabled === true;
+    const models = acc.models ?? [];
+    const variants = acc.variants ?? [];
+    const hasSubOptions = models.length > 0 || variants.length > 0;
+    const resolvedModel = (state.model && models.some((m) => m.id === state.model) ? state.model : undefined)
+      ?? acc.defaultModel
+      ?? models[0]?.id;
+    const resolvedVariant = (state.variant && variants.some((v) => v.id === state.variant) ? state.variant : undefined)
+      ?? acc.defaultVariant
+      ?? variants[0]?.id;
+
+    const block = document.createElement('div');
+    block.className = 'accessory-block';
+    block.dataset.accessoryId = acc.id;
+
+    const toggleRow = document.createElement('label');
+    toggleRow.className = 'switch-row';
+    toggleRow.append(document.createTextNode(t(acc.label)));
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = enabled;
+    checkbox.dataset.accessoryToggle = acc.id;
+    checkbox.addEventListener('change', () => {
+      commitAccessoryChange(acc.id, checkbox.checked);
+    });
+    toggleRow.append(checkbox);
+    block.append(toggleRow);
+
+    if (hasSubOptions) {
+      const sub = document.createElement('div');
+      sub.className = 'sub-option accessory-options';
+      sub.hidden = !enabled;
+
+      if (models.length > 0) {
+        const modelRow = document.createElement('label');
+        modelRow.className = 'switch-row';
+        modelRow.append(document.createTextNode(t('Model')));
+        const select = document.createElement('select');
+        select.dataset.accessoryModel = acc.id;
+        for (const m of models) {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = t(m.label);
+          if (m.id === resolvedModel) opt.selected = true;
+          select.append(opt);
+        }
+        select.addEventListener('change', () => {
+          commitAccessoryChange(acc.id, true, select.value, undefined);
+        });
+        modelRow.append(select);
+        sub.append(modelRow);
+      }
+
+      if (variants.length > 0) {
+        const variantRow = document.createElement('label');
+        variantRow.className = 'switch-row';
+        variantRow.append(document.createTextNode(t('Color')));
+
+        const controlWrap = document.createElement('span');
+        controlWrap.className = 'accessory-select-wrap';
+        const activeVariantSpec = variants.find((v) => v.id === resolvedVariant);
+        if (activeVariantSpec?.swatch) {
+          const dot = document.createElement('span');
+          dot.className = 'accessory-swatch';
+          dot.style.background = activeVariantSpec.swatch;
+          dot.setAttribute('aria-hidden', 'true');
+          controlWrap.append(dot);
+        }
+
+        const select = document.createElement('select');
+        select.dataset.accessoryVariant = acc.id;
+        select.setAttribute('aria-label', t('{name} color', { name: t(acc.label) }));
+        for (const v of variants) {
+          const opt = document.createElement('option');
+          opt.value = v.id;
+          opt.textContent = t(v.label);
+          if (v.id === resolvedVariant) opt.selected = true;
+          select.append(opt);
+        }
+        select.addEventListener('change', () => {
+          commitAccessoryChange(acc.id, true, undefined, select.value);
+        });
+        controlWrap.append(select);
+        variantRow.append(controlWrap);
+        sub.append(variantRow);
+      }
+
+      block.append(sub);
+    }
+
+    appearanceAccessories.append(block);
+  }
+}
+
 function renderCharacterPacks(): void {
   syncBuiltinRadios();
+  renderAppearanceAccessories();
   characterPackList.replaceChildren();
   if (!installedPacks.length) {
     const empty = document.createElement('li');
@@ -407,10 +572,15 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
   keyboardLayout.value = isKeyboardLayout(preferences.keyboardLayout)
     ? preferences.keyboardLayout : defaultKeyboardLayout;
   updateModeSelect.value = isUpdateMode(preferences.updateMode) ? preferences.updateMode : 'manual';
-  languageSelect.value = isLanguage(preferences.language) ? preferences.language : 'en';
+  languageSelect.value = isLanguage(preferences.language) ? preferences.language : getLanguage();
   macosOverFullscreen.hidden = overFullscreen === undefined;
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="radio"], input[type="checkbox"]')) {
-    if (input === autostartInput || input === autostartGameModeInput || input === restReminderEnabled) {
+    if (
+      input === autostartInput
+      || input === autostartGameModeInput
+      || input === restReminderEnabled
+      || input.closest('#appearance-accessories')
+    ) {
       continue;
     }
     if (input.name === 'overFullscreen') {
@@ -420,6 +590,9 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
     const value = preferences[input.name as keyof PetPreferences];
     input.checked = input.type === 'radio' ? input.value === String(value) : value === true;
   }
+  savedLegacyHeadphones = preferences.headphones === true;
+  savedAccessories = { ...(preferences.accessories ?? {}) };
+  renderAppearanceAccessories();
   savedRestReminder = preferences.restReminder ?? defaultRestReminder;
   displayRestReminder(savedRestReminder);
   displayCameraStatus();
@@ -462,7 +635,7 @@ async function loadSettings(): Promise<void> {
       linuxInput,
     } = await tauri.core.invoke<PetSettings>('get_pet_settings');
     // The page started in the cached language; follow the saved setting if they differ.
-    if (setLanguage(isLanguage(preferences.language) ? preferences.language : 'en')) translatePage();
+    if (setLanguage(isLanguage(preferences.language) ? preferences.language : getLanguage())) translatePage();
     appVersionLabel.textContent = t('Current version {version}', { version: formatVersion(appVersion) });
     currentGameMode = gameModeEnabled === true;
     activeSelection = characterSelection ?? legacyCharacterToRef(preferences.character);
@@ -716,6 +889,12 @@ form.addEventListener('change', (event) => {
     }
   });
 });
+
+void tauri?.window.getCurrentWindow().listen<PetPreferences>('pet-preferences', ({ payload }) => {
+  savedLegacyHeadphones = payload.headphones === true;
+  savedAccessories = { ...(payload.accessories ?? {}) };
+  renderAppearanceAccessories();
+}).catch(console.error);
 
 void tauri?.window.getCurrentWindow().listen<CharacterSelectionSnapshot>('pet-character-selection', ({ payload }) => {
   if (payload.version < activeSelectionVersion) return;

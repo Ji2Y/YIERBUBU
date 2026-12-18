@@ -30,6 +30,8 @@ const PACK_LIMITS = Object.freeze({
   maxDeformerPoints: 64,
   maxDeformerOffset: 200,
   maxPropsPerMember: 16,
+  maxAccessoriesPerMember: 16,
+  maxAccessoryVariants: 16,
   maxCustomAnchors: 16,
   maxTransitionDurationMs: 10_000,
   maxTransitionFrames: 600,
@@ -121,6 +123,26 @@ export interface VectorProp {
   readonly shapes: readonly VectorShape[];
 }
 
+export interface VectorAccessoryVariant {
+  readonly id: string;
+  readonly label: string;
+  readonly swatch?: string;
+  readonly palette?: Readonly<Record<string, string>>;
+}
+
+export interface VectorAccessory {
+  readonly id: string;
+  readonly label: string;
+  readonly z: VectorLayerBucket;
+  readonly anchor?: string;
+  readonly layerId?: string;
+  readonly pivot?: readonly [number, number];
+  readonly defaultEnabled?: boolean;
+  readonly defaultVariant?: string;
+  readonly variants?: readonly VectorAccessoryVariant[];
+  readonly shapes: readonly VectorShape[];
+}
+
 export interface VectorArms {
   readonly width: number;
   readonly maxReach: number;
@@ -160,6 +182,7 @@ export interface VectorModelData {
   readonly eyes?: VectorEyes;
   readonly hitAreas?: readonly VectorHitArea[];
   readonly props?: readonly VectorProp[];
+  readonly accessories?: readonly VectorAccessory[];
 }
 
 export interface PackManifestMember {
@@ -924,10 +947,193 @@ function validateVectorModel(raw: unknown, fieldPrefix = 'model'): ValidationRes
     }
   }
 
+  // accessories (optional wearable accessory declarations for plugin packs)
+  const accessories: VectorAccessory[] = [];
+  if (raw.accessories !== undefined) {
+    const aField = `${fieldPrefix}.accessories`;
+    if (!Array.isArray(raw.accessories)) {
+      issues.push({ code: 'ERR_INVALID_TYPE', field: aField, message: 'accessories must be an array' });
+    } else if (raw.accessories.length > PACK_LIMITS.maxAccessoriesPerMember) {
+      issues.push({
+        code: 'ERR_LIMIT_EXCEEDED',
+        field: aField,
+        message: `accessories exceeds ${PACK_LIMITS.maxAccessoriesPerMember}`,
+      });
+    } else {
+      const seenAccIds = new Set<string>();
+      const validAnchorNames = new Set<string>(['seat', 'leftHand', 'rightHand']);
+      if (anchors.mouth) validAnchorNames.add('mouth');
+      if (anchors.custom) {
+        for (const k of Object.keys(anchors.custom)) validAnchorNames.add(k);
+      }
+      for (let i = 0; i < raw.accessories.length; i++) {
+        const itemField = `${aField}[${i}]`;
+        const item = raw.accessories[i];
+        if (!isRecord(item)) {
+          issues.push({ code: 'ERR_INVALID_TYPE', field: itemField, message: 'accessory must be an object' });
+          continue;
+        }
+        const id = typeof item.id === 'string' && IDENT_PATTERN.test(item.id) ? item.id : null;
+        if (!id) {
+          issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.id`, message: 'Invalid accessory id' });
+          continue;
+        }
+        if (seenAccIds.has(id)) {
+          issues.push({ code: 'ERR_DUPLICATE_ID', field: `${itemField}.id`, message: `Duplicate accessory id "${id}"` });
+          continue;
+        }
+        seenAccIds.add(id);
+        const label = typeof item.label === 'string' && item.label.trim().length > 0 && item.label.length <= PACK_LIMITS.maxStringLength
+          ? item.label.trim() : null;
+        if (!label) {
+          issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.label`, message: 'Accessory label must be a non-empty string' });
+        }
+        const z = item.z as VectorLayerBucket;
+        if (!SUPPORTED_LAYER_BUCKETS.includes(z)) {
+          issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.z`, message: `Accessory z must be one of ${SUPPORTED_LAYER_BUCKETS.join(', ')}` });
+        }
+        let anchor: string | undefined;
+        if (item.anchor !== undefined) {
+          if (typeof item.anchor !== 'string' || !validAnchorNames.has(item.anchor)) {
+            issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.anchor`, message: `Accessory references unknown anchor "${String(item.anchor)}"` });
+          } else {
+            anchor = item.anchor;
+          }
+        }
+        let layerId: string | undefined;
+        if (item.layerId !== undefined) {
+          if (typeof item.layerId !== 'string' || !layerIds.has(item.layerId)) {
+            issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.layerId`, message: `Accessory references unknown layerId "${String(item.layerId)}"` });
+          } else {
+            layerId = item.layerId;
+          }
+        }
+        let pivot: readonly [number, number] | undefined;
+        if (item.pivot !== undefined) {
+          if (!Array.isArray(item.pivot) || item.pivot.length !== 2 || !isCoord(item.pivot[0]) || !isCoord(item.pivot[1])) {
+            issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.pivot`, message: 'accessory pivot must be [x, y] finite coords' });
+          } else {
+            pivot = [item.pivot[0], item.pivot[1]];
+          }
+        }
+        const variants: VectorAccessoryVariant[] = [];
+        const variantIds = new Set<string>();
+        if (item.variants !== undefined) {
+          const vField = `${itemField}.variants`;
+          if (!Array.isArray(item.variants)) {
+            issues.push({ code: 'ERR_INVALID_TYPE', field: vField, message: 'accessory variants must be an array' });
+          } else if (item.variants.length > PACK_LIMITS.maxAccessoryVariants) {
+            issues.push({ code: 'ERR_LIMIT_EXCEEDED', field: vField, message: `accessory variants exceeds ${PACK_LIMITS.maxAccessoryVariants}` });
+          } else {
+            for (let vi = 0; vi < item.variants.length; vi++) {
+              const vf = `${vField}[${vi}]`;
+              const rv = item.variants[vi];
+              if (!isRecord(rv)) {
+                issues.push({ code: 'ERR_INVALID_TYPE', field: vf, message: 'accessory variant must be an object' });
+                continue;
+              }
+              const vid = typeof rv.id === 'string' && IDENT_PATTERN.test(rv.id) ? rv.id : null;
+              if (!vid) {
+                issues.push({ code: 'ERR_INVALID_TYPE', field: `${vf}.id`, message: 'Invalid accessory variant id' });
+                continue;
+              }
+              if (variantIds.has(vid)) {
+                issues.push({ code: 'ERR_DUPLICATE_ID', field: `${vf}.id`, message: `Duplicate accessory variant id "${vid}"` });
+                continue;
+              }
+              variantIds.add(vid);
+              const vLabel = typeof rv.label === 'string' && rv.label.trim().length > 0 && rv.label.length <= PACK_LIMITS.maxStringLength
+                ? rv.label.trim() : null;
+              if (!vLabel) {
+                issues.push({ code: 'ERR_INVALID_TYPE', field: `${vf}.label`, message: 'Accessory variant label must be non-empty' });
+                continue;
+              }
+              let swatch: string | undefined;
+              if (rv.swatch !== undefined) {
+                if (typeof rv.swatch !== 'string' || !HEX_COLOR_PATTERN.test(rv.swatch)) {
+                  issues.push({ code: 'ERR_INVALID_COLOR', field: `${vf}.swatch`, message: 'Invalid variant swatch hex color' });
+                } else {
+                  swatch = rv.swatch;
+                }
+              }
+              let vPalette: Record<string, string> | undefined;
+              if (rv.palette !== undefined) {
+                if (!isRecord(rv.palette)) {
+                  issues.push({ code: 'ERR_INVALID_TYPE', field: `${vf}.palette`, message: 'variant palette must be an object' });
+                } else {
+                  const entries = Object.entries(rv.palette);
+                  if (entries.length > PACK_LIMITS.maxPaletteEntries) {
+                    issues.push({ code: 'ERR_LIMIT_EXCEEDED', field: `${vf}.palette`, message: 'variant palette exceeds limit' });
+                  } else {
+                    vPalette = {};
+                    for (const [pk, pv] of entries) {
+                      if (!IDENT_PATTERN.test(pk) || typeof pv !== 'string' || !HEX_COLOR_PATTERN.test(pv)) {
+                        issues.push({ code: 'ERR_INVALID_COLOR', field: `${vf}.palette.${pk}`, message: 'Invalid variant palette entry' });
+                        continue;
+                      }
+                      vPalette[pk] = pv;
+                    }
+                  }
+                }
+              }
+              variants.push({ id: vid, label: vLabel, swatch, palette: vPalette });
+            }
+          }
+        }
+        let defaultVariant: string | undefined;
+        if (item.defaultVariant !== undefined) {
+          if (typeof item.defaultVariant !== 'string' || !variantIds.has(item.defaultVariant)) {
+            issues.push({ code: 'ERR_INVALID_TYPE', field: `${itemField}.defaultVariant`, message: 'defaultVariant must match a variant id' });
+          } else {
+            defaultVariant = item.defaultVariant;
+          }
+        } else if (variants.length > 0) {
+          defaultVariant = variants[0].id;
+        }
+        // Only keys present in every variant can supplement the model palette.
+        // Validate geometry once so changing colors never multiplies the command budget.
+        const availableColors = { ...palette };
+        for (const [key, color] of Object.entries(variants[0]?.palette ?? {})) {
+          if (variants.every(v => v.palette && Object.prototype.hasOwnProperty.call(v.palette, key))) {
+            availableColors[key] = color;
+          }
+        }
+        const shapes = validateShapes(issues, item.shapes, availableColors, `${itemField}.shapes`, commandBudget);
+        if (shapes && label && SUPPORTED_LAYER_BUCKETS.includes(z)) {
+          accessories.push({
+            id,
+            label,
+            z,
+            anchor,
+            layerId,
+            pivot,
+            defaultEnabled: item.defaultEnabled === true,
+            defaultVariant,
+            variants: variants.length > 0 ? variants : undefined,
+            shapes,
+          });
+        }
+      }
+    }
+  }
+
   if (issues.length > 0) return { ok: false, issues };
   return {
     ok: true,
-    value: { viewBox, seat, scale, deviceTheme, palette, layers, anchors, arms, eyes, hitAreas, props: props.length > 0 ? props : undefined },
+    value: {
+      viewBox,
+      seat,
+      scale,
+      deviceTheme,
+      palette,
+      layers,
+      anchors,
+      arms,
+      eyes,
+      hitAreas,
+      props: props.length > 0 ? props : undefined,
+      accessories: accessories.length > 0 ? accessories : undefined,
+    },
   };
 }
 

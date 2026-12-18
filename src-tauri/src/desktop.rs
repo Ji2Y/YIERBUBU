@@ -1,4 +1,4 @@
-use std::{fs, io, path::PathBuf, sync::Mutex, time::Duration};
+use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Mutex, time::Duration};
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::sync::{
@@ -160,7 +160,38 @@ impl Default for RestReminder {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+const BUILTIN_AIRPODS_MAX_ID: &str = "airpodsMax";
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAccessoryState {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessoryPreferenceChange {
+    pub accessory_id: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
+}
+
+fn accessory_storage_key(selection: &CharacterSelection, accessory_id: &str) -> String {
+    if selection.is_builtin() {
+        format!("builtin:{accessory_id}")
+    } else {
+        format!("{}:{}:{accessory_id}", selection.pack_id, selection.member_id)
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Preferences {
     character: Character,
@@ -168,13 +199,18 @@ struct Preferences {
     opacity: u16,
     always_on_top: bool,
     key_projection: bool,
+    headphones: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    accessories: BTreeMap<String, SavedAccessoryState>,
     devices_face_pet: bool,
     keyboard_layout: KeyboardLayout,
     update_mode: UpdateMode,
     rest_reminder: RestReminder,
     camera_presence: bool,
     camera_timing: CameraTiming,
-    language: crate::i18n::Language,
+    /// `None` until chosen: the app then follows the system language (decided by the pet window on first run).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<crate::i18n::Language>,
 }
 
 impl Default for Preferences {
@@ -185,18 +221,20 @@ impl Default for Preferences {
             opacity: 100,
             always_on_top: true,
             key_projection: false,
+            headphones: false,
+            accessories: BTreeMap::new(),
             devices_face_pet: false,
             keyboard_layout: KeyboardLayout::default(),
             update_mode: UpdateMode::Manual,
             rest_reminder: RestReminder::default(),
             camera_presence: false,
             camera_timing: CameraTiming::default(),
-            language: crate::i18n::Language::En,
+            language: None,
         }
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum PreferenceChange {
     Character(Character),
@@ -204,6 +242,7 @@ pub enum PreferenceChange {
     Opacity(u16),
     AlwaysOnTop(bool),
     KeyProjection(bool),
+    Accessory(AccessoryPreferenceChange),
     DevicesFacePet(bool),
     KeyboardLayout(KeyboardLayout),
     UpdateMode(UpdateMode),
@@ -419,7 +458,7 @@ impl SettingsFile {
         if saved.preferences.rest_reminder.minutes == 0 {
             saved.preferences.rest_reminder.minutes = RestReminder::default().minutes;
         }
-        crate::i18n::set_language(saved.preferences.language);
+        crate::i18n::set_language(saved.preferences.language.unwrap_or_default());
         Self {
             path,
             saved,
@@ -684,7 +723,7 @@ pub fn get_pet_settings(app: AppHandle, desktop: State<'_, Desktop>) -> PetSetti
     let (preferences, character_selection, selection_version) = {
         let file = desktop.file.lock().unwrap();
         let sel = effective_saved_selection(&file.saved);
-        (file.saved.preferences, sel, desktop.selection_version.load(Ordering::Relaxed))
+        (file.saved.preferences.clone(), sel, desktop.selection_version.load(Ordering::Relaxed))
     };
     let selection_fallback_reason = desktop.selection_fallback_reason.lock().unwrap().clone();
     PetSettings {
@@ -871,6 +910,21 @@ pub fn set_pet_preference(
         }
         PreferenceChange::AlwaysOnTop(value) => file.saved.preferences.always_on_top = value,
         PreferenceChange::KeyProjection(value) => file.saved.preferences.key_projection = value,
+        PreferenceChange::Accessory(ref update) => {
+            let selection = effective_saved_selection(&file.saved);
+            let key = accessory_storage_key(&selection, &update.accessory_id);
+            let entry = file.saved.preferences.accessories.entry(key).or_default();
+            entry.enabled = update.enabled;
+            if let Some(model) = update.model.as_ref().filter(|s| !s.is_empty()) {
+                entry.model = Some(model.clone());
+            }
+            if let Some(variant) = update.variant.as_ref().filter(|s| !s.is_empty()) {
+                entry.variant = Some(variant.clone());
+            }
+            if selection.is_builtin() && update.accessory_id == BUILTIN_AIRPODS_MAX_ID {
+                file.saved.preferences.headphones = update.enabled;
+            }
+        }
         PreferenceChange::DevicesFacePet(value) => file.saved.preferences.devices_face_pet = value,
         PreferenceChange::KeyboardLayout(value) => file.saved.preferences.keyboard_layout = value,
         PreferenceChange::UpdateMode(value) => file.saved.preferences.update_mode = value,
@@ -881,7 +935,7 @@ pub fn set_pet_preference(
             }
             file.saved.preferences.camera_timing = value;
         }
-        PreferenceChange::Language(value) => file.saved.preferences.language = value,
+        PreferenceChange::Language(value) => file.saved.preferences.language = Some(value),
         PreferenceChange::RestReminder(value) => {
             if value.minutes == 0 {
                 return Err(tr("Reminder interval must be at least 1 minute").into());
@@ -898,7 +952,7 @@ pub fn set_pet_preference(
             if let Some(task) = file.pending_save.take() {
                 task.abort();
             }
-            let preferences = file.saved.preferences;
+            let preferences = file.saved.preferences.clone();
             drop(file);
             return app
                 .emit("pet-preferences", preferences)
@@ -907,7 +961,7 @@ pub fn set_pet_preference(
         #[cfg(target_os = "macos")]
         PreferenceChange::OverFullscreen(value) => file.saved.macos_over_fullscreen = value,
     }
-    let preferences = file.saved.preferences;
+    let preferences = file.saved.preferences.clone();
     let saved = if matches!(change, PreferenceChange::Scale(_) | PreferenceChange::Opacity(_)) {
         schedule_settings_save(&app, &mut file);
         Ok(())
@@ -927,6 +981,7 @@ pub fn set_pet_preference(
         change,
         PreferenceChange::Opacity(_)
             | PreferenceChange::KeyProjection(_)
+            | PreferenceChange::Accessory(_)
             | PreferenceChange::DevicesFacePet(_)
             | PreferenceChange::KeyboardLayout(_)
             | PreferenceChange::CameraPresence(_)
@@ -1621,7 +1676,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("failed to save repaired character selection: {err}");
         }
     }
-    let initial = file.saved.preferences;
+    let initial = file.saved.preferences.clone();
     let position = file.saved.position;
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let click_through = file.saved.click_through;
@@ -2471,7 +2526,7 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
                 async_runtime::spawn_blocking(move || destroy_pet_menu(&menu_app));
             }
             let active_selection = current_active_selection(&desktop);
-            let Some(exit_timeout_ms) =
+            let Some(base_exit_timeout_ms) =
                 exit_animation_timeout_ms(&active_selection, &desktop.pack_store)
             else {
                 if desktop.visible.load(Ordering::Relaxed) {
@@ -2483,6 +2538,15 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
                 app.exit(0);
                 return Ok(());
             };
+            let wearing_headphones = active_selection.is_builtin() && {
+                let prefs = &desktop.file.lock().unwrap().saved.preferences;
+                prefs
+                    .accessories
+                    .get(&format!("builtin:{BUILTIN_AIRPODS_MAX_ID}"))
+                    .map(|s| s.enabled)
+                    .unwrap_or(prefs.headphones)
+            };
+            let exit_timeout_ms = base_exit_timeout_ms + if wearing_headphones { 1850 } else { 0 };
             if let Some(window) = app.get_webview_window("main") {
                 if !desktop.visible.load(Ordering::Relaxed) {
                     let _ = set_visible(&window, &desktop, true);
@@ -3738,6 +3802,7 @@ mod tests {
     fn saved_settings_defaults_and_round_trips_click_through() {
         let legacy: SavedSettings = serde_json::from_str("{}").unwrap();
         assert!(!legacy.click_through);
+        assert!(!legacy.preferences.headphones);
         assert_eq!(legacy.preferences.update_mode, UpdateMode::Manual);
         assert_eq!(legacy.preferences.rest_reminder, RestReminder::default());
         assert_eq!(legacy.ignored_update_version, None);
@@ -3749,6 +3814,7 @@ mod tests {
         };
         let saved = SavedSettings {
             preferences: Preferences {
+                headphones: true,
                 update_mode: UpdateMode::Auto,
                 rest_reminder,
                 ..Default::default()
@@ -3760,6 +3826,7 @@ mod tests {
         let encoded = serde_json::to_vec(&saved).unwrap();
         let decoded: SavedSettings = serde_json::from_slice(&encoded).unwrap();
         assert!(decoded.click_through);
+        assert!(decoded.preferences.headphones);
         assert_eq!(decoded.preferences.update_mode, UpdateMode::Auto);
         assert_eq!(decoded.preferences.rest_reminder, rest_reminder);
         assert_eq!(decoded.ignored_update_version.as_deref(), Some("0.2.0"));
@@ -3961,6 +4028,45 @@ mod tests {
             menu_action_for_id("interact-exclusive", true, false, false, Character::布布),
             Some(MenuAction::Interact(PetInteraction::NosePick))
         );
+        // Verify unconfigured color/model omits optional fields in JSON while configured ones persist
+        let unconfigured = SavedAccessoryState { enabled: true, model: None, variant: None };
+        let unconfigured_json = serde_json::to_string(&unconfigured).unwrap();
+        assert!(!unconfigured_json.contains("variant"));
+        assert!(!unconfigured_json.contains("model"));
+        let configured = SavedAccessoryState {
+            enabled: true,
+            model: Some("airpodsMax".into()),
+            variant: Some("starlight".into()),
+        };
+        let configured_json = serde_json::to_string(&configured).unwrap();
+        assert!(configured_json.contains("\"model\":\"airpodsMax\""));
+        assert!(configured_json.contains("\"variant\":\"starlight\""));
+        let pref_toggle: PreferenceChange = serde_json::from_str(
+            r#"{"kind":"accessory","value":{"accessoryId":"airpodsMax","enabled":true}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            pref_toggle,
+            PreferenceChange::Accessory(AccessoryPreferenceChange {
+                ref accessory_id,
+                enabled: true,
+                model: None,
+                variant: None,
+            }) if accessory_id == "airpodsMax"
+        ));
+        let pref_color: PreferenceChange = serde_json::from_str(
+            r#"{"kind":"accessory","value":{"accessoryId":"airpodsMax","enabled":true,"variant":"orange"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            pref_color,
+            PreferenceChange::Accessory(AccessoryPreferenceChange {
+                ref accessory_id,
+                enabled: true,
+                model: None,
+                ref variant,
+            }) if accessory_id == "airpodsMax" && variant.as_deref() == Some("orange")
+        ));
         assert_eq!(
             menu_action_for_id("visibility", true, false, false, Character::一二),
             Some(MenuAction::Hide)

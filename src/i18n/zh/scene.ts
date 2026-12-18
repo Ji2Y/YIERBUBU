@@ -63,6 +63,9 @@ export const scene: Record<string, string> = {
   'Slacking off while you are gone.': '你不在，正在摸鱼。',
   'On the phone, just like you.': '和你一样在玩手机。',
   'Slacking off while your eyes are closed.': '趁你闭眼，正在摸鱼。',
+  '{name} is putting on headphones': '{name}正在戴上耳机',
+  '{name} is taking off headphones': '{name}正在摘下耳机',
+  '{name} is sitting at the keyboard and mouse with headphones on': '{name}戴着耳机坐在键盘和鼠标前',
   'Slacking off: you have not looked at them for a while. Stare at them to catch them.': '你好久没看它们了，正在摸鱼。盯着它们就能抓个正着。',
   'Look at me! {step}/{total}': '看我！{step}/{total}',
 };

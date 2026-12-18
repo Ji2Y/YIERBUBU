@@ -1297,6 +1297,7 @@ export function drawBobaCupAndArms(
   pose: BobaPose,
   headTransform: DOMMatrix,
   bearToScene: DOMMatrix,
+  wearingHeadphones = false,
 ): void {
   if (pose.armReach <= 0.005 && pose.cupLift <= 0.005 && pose.textAlpha <= 0.01) return;
   const fur = furColors[character];
@@ -1492,9 +1493,11 @@ export function drawBobaCupAndArms(
     ctx.lineCap = 'round';
 
     const step = pose.textStep;
+    const hpLiftX = wearingHeadphones ? 22 : 0;
+    const hpLiftY = wearingHeadphones ? 8 : 0;
     const items = [
-      { x: 204 + (step ? -2.5 : 1.5), y: 38 + (step ? -2.0 : 1.5), rot: step ? -0.10 : -0.04 },
-      { x: 374 + (step ? 2.5 : -1.5), y: 40 + (step ? -1.5 : 2.0), rot: step ? 0.08 : 0.02 },
+      { x: 204 - hpLiftX + (step ? -2.5 : 1.5), y: 38 - hpLiftY + (step ? -2.0 : 1.5), rot: step ? -0.10 : -0.04 },
+      { x: 374 + hpLiftX + (step ? 2.5 : -1.5), y: 40 - hpLiftY + (step ? -1.5 : 2.0), rot: step ? 0.08 : 0.02 },
     ];
     for (const item of items) {
       ctx.save();

@@ -10,8 +10,8 @@ import type {
   DeviceTheme, HitRegion, MemberFrame, MemberInfo, MemberTransitionFrame, PackRuntime, ScenePoint,
 } from '../types';
 import {
-  compileVectorPack, pathCommandsToSvg, type CompiledLayer, type CompiledMember, type CompiledProp,
-  type CompiledShape, type CompiledVectorPack,
+  compileVectorPack, pathCommandsToSvg, type CompiledAccessory, type CompiledLayer, type CompiledMember,
+  type CompiledProp, type CompiledShape, type CompiledVectorPack,
 } from './compiler';
 import type { LayerDeformer, PathCommand, VectorPackData } from './schema';
 
@@ -174,7 +174,7 @@ function paintLayer(
 
 function resolvePropAnchorMatrix(
   member: CompiledMember,
-  prop: CompiledProp,
+  prop: { readonly anchor: string },
   layerDeltas: ReadonlyMap<string, LayerTransformDelta>,
   palmPoints: { left?: ScenePoint; right?: ScenePoint },
   mirrorX: boolean,
@@ -230,6 +230,43 @@ function paintProp(
   if (delta && delta.opacity < 1) ctx.globalAlpha *= delta.opacity;
   ctx.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
   paintShapes(ctx, prop.shapes);
+  ctx.restore();
+}
+
+function paintAccessory(
+  ctx: CanvasRenderingContext2D,
+  member: CompiledMember,
+  accessory: CompiledAccessory,
+  selections: MemberFrame['accessories'],
+  sample: BehaviorSample,
+  palmPoints: { left?: ScenePoint; right?: ScenePoint },
+  mirrorX = false,
+): void {
+  const override = selections?.[accessory.id];
+  const enabled = override ? override.enabled : accessory.defaultEnabled;
+  if (!enabled) return;
+
+  const variantId = override?.variant ?? accessory.defaultVariant;
+  const shapes = (variantId ? accessory.variantShapes.get(variantId) : undefined) ?? accessory.defaultShapes;
+
+  let baseMatrix: DOMMatrix;
+  if (accessory.layerId) {
+    const targetLayer = member.layersById.get(accessory.layerId);
+    const layerDelta = targetLayer ? sample.layers.get(targetLayer.id) : undefined;
+    baseMatrix = buildLayerMatrix(member.modelToScene, targetLayer, layerDelta, mirrorX);
+    if (accessory.anchor === 'mouth' && member.anchors.mouth) {
+      baseMatrix = baseMatrix.translate(member.anchors.mouth.x, member.anchors.mouth.y);
+    } else if (accessory.anchor !== 'seat' && member.anchors.custom?.[accessory.anchor]) {
+      const pt = member.anchors.custom[accessory.anchor];
+      baseMatrix = baseMatrix.translate(pt.x, pt.y);
+    }
+  } else {
+    baseMatrix = resolvePropAnchorMatrix(member, accessory, sample.layers, palmPoints, mirrorX);
+  }
+
+  ctx.save();
+  ctx.transform(baseMatrix.a, baseMatrix.b, baseMatrix.c, baseMatrix.d, baseMatrix.e, baseMatrix.f);
+  paintShapes(ctx, shapes);
   ctx.restore();
 }
 
@@ -496,12 +533,18 @@ export function createVectorPackRuntime(packData: VectorPackData): VectorPackRun
     for (const prop of primaryMember.behindDeskProps) {
       paintProp(ctx, primaryMember, prop, sample, primaryPalms, mirrorX);
     }
+    for (const acc of primaryMember.behindDeskAccessories) {
+      paintAccessory(ctx, primaryMember, acc, frame.accessories, sample, primaryPalms, mirrorX);
+    }
     if (partner) {
       for (const layer of partner.member.behindDeskLayers) {
         paintLayer(ctx, partner.member, layer, partner.sample.layers, mirrorX);
       }
       for (const prop of partner.member.behindDeskProps) {
         paintProp(ctx, partner.member, prop, partner.sample, partnerPalms, mirrorX);
+      }
+      for (const acc of partner.member.behindDeskAccessories) {
+        paintAccessory(ctx, partner.member, acc, frame.partnerAccessories, partner.sample, partnerPalms, mirrorX);
       }
     }
     ctx.restore();
@@ -530,6 +573,9 @@ export function createVectorPackRuntime(packData: VectorPackData): VectorPackRun
     for (const prop of primaryMember.frontProps) {
       paintProp(ctx, primaryMember, prop, sample, primaryPalms, mirrorX);
     }
+    for (const acc of primaryMember.frontAccessories) {
+      paintAccessory(ctx, primaryMember, acc, frame.accessories, sample, primaryPalms, mirrorX);
+    }
     if (partner) {
       for (const layer of partner.member.frontLayers) {
         paintLayer(ctx, partner.member, layer, partner.sample.layers, mirrorX);
@@ -537,6 +583,9 @@ export function createVectorPackRuntime(packData: VectorPackData): VectorPackRun
       paintEyes(ctx, partner.member, frame, partner.sample.layers, mirrorX);
       for (const prop of partner.member.frontProps) {
         paintProp(ctx, partner.member, prop, partner.sample, partnerPalms, mirrorX);
+      }
+      for (const acc of partner.member.frontAccessories) {
+        paintAccessory(ctx, partner.member, acc, frame.partnerAccessories, partner.sample, partnerPalms, mirrorX);
       }
     }
 
@@ -555,12 +604,18 @@ export function createVectorPackRuntime(packData: VectorPackData): VectorPackRun
     for (const prop of primaryMember.overlayProps) {
       paintProp(ctx, primaryMember, prop, sample, primaryPalms, mirrorX);
     }
+    for (const acc of primaryMember.overlayAccessories) {
+      paintAccessory(ctx, primaryMember, acc, frame.accessories, sample, primaryPalms, mirrorX);
+    }
     if (partner) {
       for (const layer of partner.member.overlayLayers) {
         paintLayer(ctx, partner.member, layer, partner.sample.layers, mirrorX);
       }
       for (const prop of partner.member.overlayProps) {
         paintProp(ctx, partner.member, prop, partner.sample, partnerPalms, mirrorX);
+      }
+      for (const acc of partner.member.overlayAccessories) {
+        paintAccessory(ctx, partner.member, acc, frame.partnerAccessories, partner.sample, partnerPalms, mirrorX);
       }
     }
 

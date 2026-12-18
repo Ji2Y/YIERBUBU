@@ -2,8 +2,8 @@ import { deviceThemeForMemberIndex, deviceThemeForPreset } from '../deviceTheme'
 import type { ActionRegistration, DeviceTheme, Handoff } from '../types';
 import {
   validateVectorPack,
-  type LayerDeformer, type PathCommand, type VectorAnchors, type VectorEyes, type VectorLayerBucket,
-  type VectorModelData, type VectorPackData, type VectorProp, type VectorShape,
+  type LayerDeformer, type PathCommand, type VectorAccessory, type VectorAnchors, type VectorEyes,
+  type VectorLayerBucket, type VectorModelData, type VectorPackData, type VectorProp, type VectorShape,
 } from './schema';
 
 const SCENE_SEAT_ORIGIN = Object.freeze({ x: 300, y: 318 });
@@ -39,6 +39,20 @@ export interface CompiledProp {
   readonly pivotY: number;
   readonly defaultVisible: boolean;
   readonly shapes: readonly CompiledShape[];
+}
+
+export interface CompiledAccessory {
+  readonly id: string;
+  readonly label: string;
+  readonly z: VectorLayerBucket;
+  readonly anchor: string;
+  readonly layerId?: string;
+  readonly pivotX: number;
+  readonly pivotY: number;
+  readonly defaultEnabled: boolean;
+  readonly defaultVariant?: string;
+  readonly defaultShapes: readonly CompiledShape[];
+  readonly variantShapes: ReadonlyMap<string, readonly CompiledShape[]>;
 }
 
 export interface CompiledHitArea {
@@ -86,6 +100,10 @@ export interface CompiledMember {
   readonly behindDeskProps: readonly CompiledProp[];
   readonly frontProps: readonly CompiledProp[];
   readonly overlayProps: readonly CompiledProp[];
+  readonly accessories: readonly CompiledAccessory[];
+  readonly behindDeskAccessories: readonly CompiledAccessory[];
+  readonly frontAccessories: readonly CompiledAccessory[];
+  readonly overlayAccessories: readonly CompiledAccessory[];
   readonly anchors: VectorAnchors;
   readonly arms: CompiledArms;
   readonly eyes: CompiledEyes;
@@ -180,6 +198,30 @@ function compileProp(prop: VectorProp, model: VectorModelData): CompiledProp {
   };
 }
 
+function compileAccessory(accessory: VectorAccessory, model: VectorModelData): CompiledAccessory {
+  const variantShapes = new Map<string, readonly CompiledShape[]>();
+  for (const variant of accessory.variants ?? []) {
+    const merged = variant.palette ? { ...model.palette, ...variant.palette } : model.palette;
+    variantShapes.set(variant.id, compileShapes(accessory.shapes, merged));
+  }
+  const defaultVariant = accessory.defaultVariant ?? accessory.variants?.[0]?.id;
+  const defaultShapes = (defaultVariant ? variantShapes.get(defaultVariant) : undefined)
+    ?? compileShapes(accessory.shapes, model.palette);
+  return {
+    id: accessory.id,
+    label: accessory.label,
+    z: accessory.z,
+    anchor: accessory.anchor ?? 'seat',
+    layerId: accessory.layerId,
+    pivotX: accessory.pivot ? accessory.pivot[0] : 0,
+    pivotY: accessory.pivot ? accessory.pivot[1] : 0,
+    defaultEnabled: accessory.defaultEnabled === true,
+    defaultVariant,
+    defaultShapes,
+    variantShapes,
+  };
+}
+
 export function compileVectorPack(packData: VectorPackData): CompiledVectorPack {
   const validated = validateVectorPack(packData.manifest, packData.models);
   if (!validated.ok) {
@@ -222,6 +264,16 @@ export function compileVectorPack(packData: VectorPackData): CompiledVectorPack 
       if (prop.z === 'behindDesk') behindDeskProps.push(prop);
       else if (prop.z === 'front') frontProps.push(prop);
       else overlayProps.push(prop);
+    }
+
+    const accessories: CompiledAccessory[] = (model.accessories ?? []).map((a) => compileAccessory(a, model));
+    const behindDeskAccessories: CompiledAccessory[] = [];
+    const frontAccessories: CompiledAccessory[] = [];
+    const overlayAccessories: CompiledAccessory[] = [];
+    for (const acc of accessories) {
+      if (acc.z === 'behindDesk') behindDeskAccessories.push(acc);
+      else if (acc.z === 'front') frontAccessories.push(acc);
+      else overlayAccessories.push(acc);
     }
 
     const actions = member.actions ?? [];
@@ -271,6 +323,10 @@ export function compileVectorPack(packData: VectorPackData): CompiledVectorPack 
       behindDeskProps,
       frontProps,
       overlayProps,
+      accessories,
+      behindDeskAccessories,
+      frontAccessories,
+      overlayAccessories,
       anchors: model.anchors,
       arms,
       eyes: compileEyes(model.eyes, model.palette),

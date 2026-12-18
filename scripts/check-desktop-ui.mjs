@@ -166,7 +166,7 @@ async function launchChrome(browserPath) {
     port,
     close: () => {
       proc.kill('SIGKILL');
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
 }
@@ -226,8 +226,15 @@ function installPetMock(pack) {
   let ready;
   const startup = new Promise(resolve => { ready = resolve; });
   let version = 1;
-  const prefs = { character: '一二', devicesFacePet: false, keyProjection: false, opacity: 100 };
-  const selection = memberId => ({ packId: pack.manifest.id, memberId });
+  const packId = pack?.manifest.id ?? 'builtin.yierbubu';
+  const prefs = {
+    character: '一二', devicesFacePet: false, keyProjection: !pack, opacity: 100,
+    accessories: pack ? {
+      [packId + ':leaf:hat']: { enabled: true, variant: 'red' },
+      [packId + ':bud:hat']: { enabled: true, variant: 'blue' },
+    } : { 'builtin:airpodsMax': { enabled: true } },
+  };
+  const selection = memberId => ({ packId, memberId });
   const emit = (name, payload) => handlers[name]({ payload });
   const confirmations = [];
   window.__TAURI__ = {
@@ -235,7 +242,7 @@ function installPetMock(pack) {
     core: { async invoke(command, args) {
       if (command === 'get_pet_settings') {
         await startup;
-        return { preferences: prefs, inputEnabled: true, characterSelection: selection('leaf'), selectionVersion: version };
+        return { preferences: prefs, inputEnabled: true, characterSelection: selection(pack ? 'leaf' : 'yier'), selectionVersion: version };
       }
       if (command === 'load_character_pack') return pack;
       if (command === 'set_character_selection') {
@@ -277,10 +284,16 @@ function installPetMock(pack) {
     const ctx = canvas.getContext('2d');
     const clear = ctx.clearRect.bind(ctx);
     const transform = ctx.transform.bind(ctx);
+    const fill = ctx.fill.bind(ctx);
     let frames = 0;
     let matrices = [];
-    ctx.clearRect = (...args) => { frames++; matrices = []; clear(...args); };
+    let hats = [];
+    ctx.clearRect = (...args) => { frames++; matrices = []; hats = []; clear(...args); };
     ctx.transform = (...args) => { matrices.push(args); transform(...args); };
+    if (pack) ctx.fill = (...args) => {
+      if (ctx.fillStyle === '#f30123' || ctx.fillStyle === '#3102ff') hats.push(ctx.fillStyle);
+      fill(...args);
+    };
     // A scale of 1 and a seat at (120,150) put the model origin at (180,168).
     const translated = dy => matrices.some(([a, , , d, x, y]) =>
       a === 1 && d === 1 && x === 180 && Math.abs(y - 168 - dy) < 0.01);
@@ -289,6 +302,88 @@ function installPetMock(pack) {
       emit('pet-activate-selection', { requestSeq: version, selection: selection(memberId) });
       await settle();
     };
+    if (!pack) {
+      // Force a daytime phone idle and skip random short actions.
+      Date.prototype.getHours = () => 12;
+      Math.random = () => 0.9;
+      ready();
+      await settle();
+      const label = () => canvas.getAttribute('aria-label');
+      const wearing = member => check(label() === member + ' is sitting at the keyboard and mouse with headphones on', 'Expected headphones, got ' + label());
+      // A compatible action can start while putting on headphones. Its timer must survive.
+      tick(3100);
+      check(label().includes('putting on headphones'), 'Startup did not begin putting on headphones');
+      emit('pet-interact', 'tea');
+      tick(2000);
+      check(label().includes('drinking hot tea'), 'Compatible action did not start');
+      tick(6000);
+      wearing('Yier');
+
+      emit('pet-interact', 'cheekRub');
+      check(label().includes('taking off headphones'), 'Manual action skipped take-off');
+      // Take-off ends at 1550 ms. Input at 1551 ms precedes the next 16 ms frame.
+      tick(1551);
+      emit('pet-input', { kind: 'activity' });
+      tick(32);
+      check(label().includes('is rubbing cheeks'), 'Manual action was lost or interrupted by putting headphones back on');
+      tick(9000);
+      wearing('Yier');
+      emit('pet-input', { kind: 'backgroundKey', code: 'KeyA', down: true });
+      check(document.querySelector('#key-projections').childElementCount > 0, 'Manual action kept keyboard locked');
+      emit('pet-input', { kind: 'backgroundKey', code: 'KeyA', down: false });
+      tick(500);
+
+      // Simulate Win+L lock screen where key-up is lost and backend emits reset.
+      emit('pet-input', { kind: 'backgroundKey', code: 'MetaLeft', down: true });
+      emit('pet-input', { kind: 'backgroundKey', code: 'KeyL', down: true });
+      tick(120);
+      check(document.querySelector('#press-status').textContent.includes(' pressed '), 'Expected held key status before reset');
+      emit('pet-input', { kind: 'reset' });
+      tick(16);
+      check(document.querySelector('#press-status').textContent === '', 'Reset did not clear stuck lock-screen keys');
+      await switchTo('bubu');
+      tick(300);
+      check(label().includes('taking off headphones'), 'Switch skipped take-off');
+      await switchTo('yier');
+      tick(9000);
+      wearing('Yier');
+
+      // Hold MetaLeft across a character-switch headphone take-off (which blocks input
+      // without clearing held keys) and send reset mid-transition.
+      emit('pet-input', { kind: 'backgroundKey', code: 'MetaLeft', down: true });
+      tick(32);
+      await switchTo('bubu');
+      tick(300);
+      check(label().includes('taking off headphones'), 'Switch skipped take-off');
+      emit('pet-input', { kind: 'reset' });
+      // Once take-off completes and handoff starts, input is unblocked before put-on runs.
+      tick(1400);
+      check(!document.querySelector('#press-status').textContent.includes(' pressed '), 'Unexpected press status before re-press');
+      emit('pet-input', { kind: 'backgroundKey', code: 'MetaLeft', down: true });
+      check(
+        document.querySelector('#press-status').textContent.includes(' pressed '),
+        'Reset during headphone transition did not clear held key',
+      );
+      emit('pet-input', { kind: 'backgroundKey', code: 'MetaLeft', down: false });
+      tick(9000);
+      wearing('Bubu');
+
+      emit('pet-input', { kind: 'activity' });
+      tick(125000);
+      check(label().includes('phone'), 'Long idle did not start, got ' + label());
+      emit('pet-input', { kind: 'activity' });
+      tick(4000);
+      wearing('Bubu');
+
+      emit('pet-interact', 'stretch');
+      tick(500);
+      emit('pet-interact', 'tea');
+      tick(2000);
+      check(label().includes('drinking hot tea'), 'Superseded action displaced the new menu selection');
+      tick(6000);
+      wearing('Bubu');
+      return frames;
+    }
     ready();
     await settle();
     check(translated(21), 'Missing external entrance');
@@ -341,11 +436,14 @@ function installPetMock(pack) {
     check(translated(16), 'Drag ignored model scale');
     pointer('pointerup', 16);
     tick(300);
+    check(hats.join() === '#f30123', 'Outgoing accessory missing before handoff');
     await switchTo('bud');
     tick(240);
     check(translated(-18), 'Missing directional handoff');
+    check(hats.join() === '#f30123,#3102ff', 'Handoff mixed member colors or lost the partner accessory');
     tick(400);
     check(canvas.getAttribute('aria-label') === 'Bud' && !translated(-18), 'Handoff did not finish');
+    check(hats.join() === '#3102ff', 'Incoming accessory missing after handoff');
     const idleFrames = frames;
     tick(4200);
     check(frames > idleFrames && frames < idleFrames + 24, 'Zero-action member must blink and sleep between blinks');
@@ -385,6 +483,17 @@ async function checkPetHost(port, baseUrl) {
   const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
   const manifest = read('manifest.json');
   const models = Object.fromEntries(manifest.members.map(m => [m.model, read(m.model)]));
+  for (const model of Object.values(models)) {
+    model.accessories = [{
+      id: 'hat', label: 'Hat', z: 'overlay', layerId: 'head',
+      variants: [
+        { id: 'red', label: 'Red', palette: { hat: '#f30123' } },
+        { id: 'blue', label: 'Blue', palette: { hat: '#3102ff' } },
+      ],
+      shapes: [{ commands: [['M', 80, 40], ['L', 120, 20], ['L', 160, 40], ['Z']], fill: 'hat' }],
+    }];
+  }
+  manifest.handoffs[0].partnerBehavior = { target: 'head.y', keyframes: [[0, 40], [520, 0]] };
   models['characters/a.json'].scale = 1;
   manifest.members[1].actions = [];
   const action = (id, trigger, dy, duration = 240, loop = false) => ({
@@ -460,7 +569,8 @@ async function runTests(port, baseUrl) {
           version: '1.0.0',
           author: '<img src=x onerror="window.__xss=1">Author',
           members: [
-            { id: 'leaf', name: 'Leaf', supportedTriggers: ['pointer', 'menu', 'idle', 'random'], menuActions: [{ id: 'wiggle', label: 'Wiggle Leaves' }] },
+            { id: 'leaf', name: 'Leaf', supportedTriggers: ['pointer', 'menu', 'idle', 'random'], menuActions: [{ id: 'wiggle', label: 'Wiggle Leaves' }],
+              accessories: [{ id: 'hat', label: 'Hat', defaultEnabled: true }, { id: 'bow', label: 'Bow' }] },
             { id: 'bud', name: 'LongMemberNameTest_SuperLongMemberNameOverflowCheck', supportedTriggers: ['idle'], menuActions: [] }
           ]
         },
@@ -605,6 +715,16 @@ async function runTests(port, baseUrl) {
     assert(!initial.inactiveUninstallDisabled, 'Inactive pack uninstall must be enabled');
     assert(initial.switchBuiltinVisible, 'Switch-to-builtin button should be visible while external pack is active');
     assert(initial.overflowX <= 1, `Horizontal overflow at 340px minWidth viewport: ${initial.overflowX}px`);
+    const toggles = await evalJson(`
+      const checked = id => document.querySelector('[data-accessory-toggle="' + id + '"]').checked;
+      const defaults = [checked('hat'), checked('bow')];
+      window.__mockState.emit('pet-preferences', { accessories: {
+        'example.sprouts:leaf:hat': { enabled: false },
+        'example.sprouts:leaf:bow': { enabled: true },
+      } });
+      return [...defaults, checked('hat'), checked('bow')];
+    `);
+    assert(toggles.join() === 'true,false,false,true', 'Accessory defaults or saved overrides ignored: ' + toggles);
 
     // Verify duplicate display name ("Leaf") in second pack selects (example.duplicate, dup_a)
     // and deferred hidden-window status shows "Takes effect once the pet is shown"
@@ -862,6 +982,11 @@ async function runTests(port, baseUrl) {
 
   await checkPetHost(port, baseUrl);
   results.push('desktop-main-vector-lifecycle');
+  await withPage(port, 600, 500, '(' + installPetMock.toString() + ')(null)', async ({ goto, evalJson }) => {
+    await goto(baseUrl + '/index.html');
+    await evalJson('return window.runPetChecks()');
+  });
+  results.push('desktop-main-headphone-lifecycle');
   return results;
 }
 

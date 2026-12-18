@@ -1,3 +1,5 @@
+import { resolveAirPodsMaxColor, type AirPodsMaxColor } from './accessories';
+import { drawAirPodsMaxCups, drawAirPodsMaxHeadband } from './airpodsMax';
 import {
   beginKeyboard, drawKeyboard, finishKeyboard, keyboardCenterX, keyboardLeftAt, referenceKeyPoint,
   releaseKeyboardLayer, type Facing, type Hand, type KeyboardLayout, type KeyPlacement,
@@ -423,7 +425,8 @@ function drawHead(
   ctx: CanvasRenderingContext2D, left: PawPose, right: PawPose | null,
   bothExtended: number, neckLift: number, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, bodyPaths: readonly Path2D[] | undefined, gather = 0, align = 0,
-  deskIdle?: BearIdlePose | null, gazeOffset?: Point, typingTurn?: number, greet = 0,
+  deskIdle?: BearIdlePose | null, gazeOffset?: Point, typingTurn?: number,
+  wearingHeadphones = false, headphoneColor?: AirPodsMaxColor | null, greet = 0,
 ): HeadRenderResult {
   const rightReach = right?.reach ?? 0;
   const rightTurn = rightReach * (right?.headTurn ?? 0);
@@ -505,6 +508,9 @@ function drawHead(
   const eatEarL = eatPose ? eatPose.earLift * 2.5 : 0;
   const eatEarR = eatPose ? eatPose.earLift * 1.7 : 0;
   const eatEarTilt = eatPose ? eatPose.earLift * 0.055 : 0;
+  const hpTurn = centered ? 0.5 : faceTurn;
+  const resolvedHpColor = wearingHeadphones ? resolveAirPodsMaxColor(character, headphoneColor) : null;
+  if (resolvedHpColor) drawAirPodsMaxHeadband(ctx, resolvedHpColor, 0, hpTurn);
   if (turnedHead?.bubuEars) {
     const { leftEar, rightEar, leftTilt, rightTilt } = turnedHead.bubuEars;
     drawBubuEar(ctx, leftEar.x, leftTilt, leftEar.y);
@@ -659,6 +665,7 @@ function drawHead(
     }
     ctx.restore();
   }
+  if (resolvedHpColor) drawAirPodsMaxCups(ctx, resolvedHpColor, 0, true, hpTurn);
   if (sweat && sweat.opacity > 0) drawSweat(ctx, sweat);
   if (phone && phone.sweatOpacity > 0.01) drawPhoneSweat(ctx, phone.sweatBeat, phone.sweatOpacity);
   const shockAlpha = phone?.shockAlpha ?? sleep?.shockAlpha ?? 0;
@@ -1056,7 +1063,8 @@ export function drawBearScene(
   ctx: CanvasRenderingContext2D, leftMotion: PawMotion | null, rightMotion: PawMotion | null,
   workstation: Workstation, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: BearIdlePose | null,
-  characterOnly = false, gazeOffset?: Point, typingOffset?: Point, cleanFrame = false, greet = 0,
+  characterOnly = false, gazeOffset?: Point, typingOffset?: Point, cleanFrame = false,
+  wearingHeadphones = false, headphoneColor?: AirPodsMaxColor | null, greet = 0,
 ): HeadHitArea {
   const { mouse } = workstation;
   const seatBlend = chair?.seatBlend ?? 0;
@@ -1285,7 +1293,8 @@ export function drawBearScene(
   }
   // When the shoulder reaches for the front row, the head follows only partially, leaving a line of sight above the keycaps.
   const head = drawHead(ctx, left, right, bothExtended, neckLift + typingShiftY * 0.55, character, headFacing, rub, sweat, bodyPaths,
-    chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, typingTurn, deskIdle ? 0 : greet);
+    chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, typingTurn, wearingHeadphones, headphoneColor,
+    deskIdle ? 0 : greet);
   ctx.restore();
   if (nosePick) {
     ctx.save();
@@ -1303,7 +1312,7 @@ export function drawBearScene(
   } else if (tea) {
     drawTeaMugAndArms(ctx, character, tea, bearToScene);
   } else if (boba) {
-    drawBobaCupAndArms(ctx, character, boba, head.transform, bearToScene);
+    drawBobaCupAndArms(ctx, character, boba, head.transform, bearToScene, wearingHeadphones);
   } else if (noodle) {
     drawNoodleCupAndArms(ctx, character, noodle, head.transform, bearToScene);
   } else if (drumstick) {

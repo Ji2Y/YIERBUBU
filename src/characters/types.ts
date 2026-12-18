@@ -97,10 +97,32 @@ export interface MenuActionSummary {
   readonly label: string;
 }
 
+export interface AccessoryModelSummary {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface AccessoryVariantSummary {
+  readonly id: string;
+  readonly label: string;
+  readonly swatch?: string;
+}
+
+export interface AccessorySummary {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultEnabled?: boolean;
+  readonly defaultModel?: string;
+  readonly models?: readonly AccessoryModelSummary[];
+  readonly defaultVariant?: string;
+  readonly variants?: readonly AccessoryVariantSummary[];
+}
+
 export interface MemberSummary {
   readonly id: string;
   readonly name: string;
   readonly menuActions?: readonly MenuActionSummary[];
+  readonly accessories?: readonly AccessorySummary[];
   readonly supportedTriggers?: readonly Trigger['type'][];
 }
 
@@ -194,6 +216,15 @@ export interface ActiveActionFrame {
   readonly pointer?: { readonly x: number; readonly y: number; readonly amount: number };
 }
 
+export type FrameHeadphonesState =
+  | { readonly kind: 'wearing'; readonly color?: string | null }
+  | { readonly kind: 'transition'; readonly progress: number; readonly reverse: boolean; readonly color?: string | null };
+
+export interface FrameAccessorySelection {
+  readonly enabled: boolean;
+  readonly variant?: string | null;
+}
+
 export interface MemberFrame {
   readonly memberId: string;
   readonly nowMs: number;
@@ -214,6 +245,10 @@ export interface MemberFrame {
   readonly sceneOffsetY?: number;
   readonly transition?: MemberTransitionFrame | null;
   readonly activeAction?: ActiveActionFrame | null;
+  readonly headphones?: FrameHeadphonesState | null;
+  /** During a handoff the primary member is the outgoing character. */
+  readonly accessories?: Readonly<Record<string, FrameAccessorySelection>> | null;
+  readonly partnerAccessories?: Readonly<Record<string, FrameAccessorySelection>> | null;
 }
 
 export interface PackRuntime {

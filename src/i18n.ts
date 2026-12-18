@@ -17,12 +17,18 @@ export function isLanguage(value: unknown): value is Language {
   return value === 'en' || value === 'zh';
 }
 
+/** The system / browser language: Chinese if the user prefers any Chinese locale, otherwise English. */
+export function systemLanguage(): Language {
+  const preferred = typeof navigator === 'undefined' ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language]);
+  return preferred.some(tag => /^zh\b/i.test(tag ?? '')) ? 'zh' : 'en';
+}
+
 function readStoredLanguage(): Language {
   try {
     const stored = localStorage.getItem(languageStorageKey);
-    return isLanguage(stored) ? stored : 'en';
+    return isLanguage(stored) ? stored : systemLanguage();
   } catch {
-    return 'en';
+    return systemLanguage();
   }
 }
 

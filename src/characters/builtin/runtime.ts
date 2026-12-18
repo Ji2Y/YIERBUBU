@@ -6,8 +6,10 @@ import { drawCheekPinchFrame } from '../../cheekPinch';
 import { drawCheekRubFrame } from '../../cheekRub';
 import { drawCharacterSwitch, switchHoldUntil } from '../../characterSwitch';
 import { smoothStep } from '../../drawUtils';
+import { isAirPodsMaxColor } from '../../accessories';
 import { drawEntrance, entranceMs } from '../../entrance';
 import { drawExit, exitHoldUntil, exitMs } from '../../exit';
+import { drawHeadphoneTransitionFrame } from '../../headphones';
 import { drawFishingFrame, fishingEntryFrame, fishingFrameMs } from '../../fishing';
 import { fishingChairMotion, fishingEnterMs, fishingHandoff } from '../../fishingChairMotion';
 import type { DeskIdlePose } from '../../idleActions';
@@ -82,9 +84,21 @@ export function createBuiltinPackRuntime(): PackRuntime {
       return [];
     }
 
+    // 1.5 Headphone put-on / take-off transition (uses both bear arms cleanly)
+    const hp = frame.headphones ?? null;
+    const hpColor = hp && isAirPodsMaxColor(hp.color) ? hp.color : null;
+    if (hp?.kind === 'transition') {
+      return headHitAreaToRegions(
+        drawHeadphoneTransitionFrame(ctx, workstation, character, hp.progress, hp.reverse, hpColor),
+      );
+    }
+    const wearingHeadphones = hp?.kind === 'wearing';
+
     // 2. Exclusive cheek pinch gesture
     if (frame.cheekPinch && frame.cheekPinch.amount > 0) {
-      return headHitAreaToRegions(drawCheekPinchFrame(ctx, workstation, character, frame.cheekPinch));
+      return headHitAreaToRegions(
+        drawCheekPinchFrame(ctx, workstation, character, frame.cheekPinch, wearingHeadphones, hpColor),
+      );
     }
 
     // 3. Dedicated desk idle renderers (makeup, cheekRub, stretch)
@@ -143,7 +157,7 @@ export function createBuiltinPackRuntime(): PackRuntime {
     const area = drawBearScene(
       ctx, leftPaw, rightPaw, workstation, character, frame.facing, frame.headRub, frame.sweat,
       undefined, 1, deskIdle, false, deskIdle ? undefined : frame.gazeOffset, frame.typingOffset,
-      frame.cleanFrame ?? true, frame.greet ?? 0,
+      frame.cleanFrame ?? true, wearingHeadphones, hpColor, frame.greet ?? 0,
     );
     return headHitAreaToRegions(area);
   }

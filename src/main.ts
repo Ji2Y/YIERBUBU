@@ -57,7 +57,11 @@ import {
   GazeModel, calibrationTargets, isLookingAt,
   type GazeFeatures, type ScreenPoint, type ScreenRect,
 } from './presence/gaze';
-import { setLanguage, t, translatePage } from './i18n';
+import { isLanguage, setLanguage, systemLanguage, t, translatePage } from './i18n';
+import {
+  BUILTIN_AIRPODS_MAX_ID, accessoryStorageKey, isAirPodsMaxColor, type AirPodsMaxColor, type SavedAccessoryState,
+} from './accessories';
+import { actionRequiresHeadphonesOff, HeadphoneController } from './headphoneState';
 
 // Key progress runs from 0 to 1. When re-pressing, the paw only needs to lift above the contact point, not retract fully.
 const contactProgress = 0.75;
@@ -364,6 +368,11 @@ async function startBearScene(
   let passThroughHovered = false;
   let lastHoverCheckAt = -Infinity;
   let exitStartedAt: number | null = null;
+  let pendingExit = false;
+  const headphones = new HeadphoneController();
+  let startupHeadphones = false;
+  let startupHeadphoneColor: AirPodsMaxColor | null = null;
+  let accessoryStates: Record<string, SavedAccessoryState> = {};
   let nativeFrameEnabled = true;
   let nativeFrameVisible = false;
   let nativeFrameTimer: number | undefined;
@@ -497,7 +506,15 @@ async function startBearScene(
       }).catch(console.error);
       const settings = await core.invoke<PetSettings>('get_pet_settings');
       // First, so the cached language the other windows start from stays in sync.
-      if (setLanguage(settings.preferences.language ?? 'en')) translatePage();
+      if (isLanguage(settings.preferences.language)) {
+        if (setLanguage(settings.preferences.language)) translatePage();
+      } else {
+        // First run (or settings from an older version): follow the system language and remember it,
+        // so the tray, Dock and other windows use it too.
+        const detected = systemLanguage();
+        if (setLanguage(detected)) translatePage();
+        void core.invoke('set_pet_preference', { change: { kind: 'language', value: detected } }).catch(console.error);
+      }
       adaptive = settings.lowPowerMode !== undefined;
       if (!powerEvent) lowPowerMode = settings.lowPowerMode ?? false;
       inputEnabled = settings.inputEnabled;
@@ -519,6 +536,10 @@ async function startBearScene(
       projectionEnabled = settings.preferences.keyProjection;
       cameraPresenceWanted = settings.preferences.cameraPresence === true;
       cameraTiming = normalizeCameraTiming(settings.preferences.cameraTiming);
+      accessoryStates = { ...(settings.preferences.accessories ?? {}) };
+      const savedHp = accessoryStates[accessoryStorageKey('builtin', '', BUILTIN_AIRPODS_MAX_ID)];
+      startupHeadphones = savedHp ? Boolean(savedHp.enabled) : Boolean(settings.preferences.headphones);
+      startupHeadphoneColor = savedHp && isAirPodsMaxColor(savedHp.variant) ? savedHp.variant : null;
       restPreferences = settings.preferences.restReminder ?? defaultRestReminder;
       workstation.devicesFacePet = settings.preferences.devicesFacePet;
       passThroughCursor = settings.passThroughCursor ?? null;
@@ -566,6 +587,12 @@ async function startBearScene(
   const restoreExternal = startupSelection && startupSelection.packId !== BUILTIN_PACK_ID;
   let entranceStartedAt: number | null = isHidden() || restoreExternal || !actionRegistry.planEntrance().animate
     ? null : performance.now();
+  headphones.initFromPreference(
+    startupHeadphones,
+    performance.now(),
+    entranceStartedAt !== null || Boolean(restoreExternal) || isHidden(),
+    startupHeadphoneColor,
+  );
   const inputs = new Map<string, KeyMotion>();
   const motions = new Map<KeyPlacement, KeyMotion>();
   const mouseButtons: Record<MouseButton, MouseButtonMotion> = {
@@ -748,9 +775,15 @@ async function startBearScene(
       return false;
     }
     if (now < restDueAt || characterSwitch || selectedCharacter !== character || idleExit
-      || isManualInteractionActive() || headRubGesture || cheekPinchGesture || pendingKeyTap) return false;
+      || isManualInteractionActive() || headphones.isTransitioning() || pendingExit
+      || headRubGesture || cheekPinchGesture || pendingKeyTap) return false;
     if (activeIdle) {
       beginIdleExit(now);
+    } else if (headphones.requestTakeOffFor({ kind: 'restReminder' }, now)) {
+      stopHeadRub();
+      stopCheekPinch(true);
+      clearInput(true, true);
+      updateSceneLabel();
     } else {
       restDueAt = Infinity;
       restReminder = { phase: 'rubbing', respondBy: null };
@@ -1040,7 +1073,7 @@ async function startBearScene(
 
   function render(): void {
     // Settings and resize events can still arrive after the caches are released.
-    if (isHidden() && exitStartedAt === null) return;
+    if (isHidden() && exitStartedAt === null && !pendingExit) return;
     drawFrame();
     syncPassThroughHover();
     if (frameBuffer) {
@@ -1101,6 +1134,18 @@ async function startBearScene(
     ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
     ctx.clearRect(0, 0, scene.width, scene.height);
 
+    const memberAccessories = (memberId: string): Readonly<Record<string, SavedAccessoryState>> | null => {
+      if (!activeVectorRuntime) return null;
+      const prefix = `${runtimeHost.packId}:${memberId}:`;
+      let result: Record<string, SavedAccessoryState> | null = null;
+      for (const [key, state] of Object.entries(accessoryStates)) {
+        if (!key.startsWith(prefix)) continue;
+        result ??= Object.create(null) as Record<string, SavedAccessoryState>;
+        result[key.slice(prefix.length)] = state;
+      }
+      return result;
+    };
+
     const buildFrame = (overrides: Partial<MemberFrame> = {}): MemberFrame => ({
       memberId: runtimeHost.memberId,
       nowMs: now,
@@ -1114,6 +1159,11 @@ async function startBearScene(
       gazeOffset: typingGaze,
       typingOffset,
       cleanFrame: false,
+      headphones: activeVectorRuntime ? null : headphones.frameState(),
+      accessories: memberAccessories(overrides.transition?.kind === 'handoff'
+        ? overrides.transition.fromMemberId : runtimeHost.memberId),
+      partnerAccessories: overrides.transition?.kind === 'handoff'
+        ? memberAccessories(overrides.transition.toMemberId) : null,
       ...overrides,
     });
 
@@ -1163,6 +1213,15 @@ async function startBearScene(
       drawMouseClickEffects(ctx, mouseClickEffects, runtimeHost.deviceTheme.mouse === 'pink', now, scene.width);
       return;
     }
+    advanceHeadphones(now);
+    if (exitStartedAt !== null) {
+      const elapsed = Math.min(now - exitStartedAt, exitDuration);
+      fishingFrameVisible = false;
+      const transition = { kind: 'exit' as const, elapsedMs: elapsed, memberId: runtimeHost.memberId };
+      hitRegions = runtimeHost.draw(ctx, buildFrame({ transition, headphones: null }));
+      holdUntil = exitStartedAt + runtimeHost.transitionHoldUntil(transition);
+      return;
+    }
     updateCharacterSwitch(now);
     // Sweat already keeps animation frames running throughout its fade.
     if (sweat && now - sweat.lastPressAt >= rapidKeyGapMs + sweatFadeMs) sweat = null;
@@ -1172,14 +1231,28 @@ async function startBearScene(
     };
     let fishing = fishingMotionAt(now);
     let deskIdle = currentDeskIdleAt(now);
-    if (advanceRestReminder(now)) {
+    if (!headphones.isTransitioning() && advanceRestReminder(now)) {
       fishing = fishingMotionAt(now);
       deskIdle = currentDeskIdleAt(now);
     }
-    if (!fishing && !deskIdle && !activeIdle && pendingSleep && !characterSwitch && !isHidden()) {
-      startIdle('sleep', now);
-      deskIdle = currentDeskIdleAt(now);
-      scheduleIdleTick(now);
+    if (!headphones.isTransitioning() && !fishing && !deskIdle && !activeIdle
+      && pendingSleep && !characterSwitch && !isHidden()) {
+      if (requestStartIdle('sleep', now, false)) {
+        deskIdle = currentDeskIdleAt(now);
+        scheduleIdleTick(now);
+      }
+    }
+    // Resolve idle exits and queued actions before deciding whether the headset can return.
+    // This may be the last scheduled frame after waking from a long idle.
+    if (headphones.onBlockerFinished(now, isHeadphonePutOnBlocked())) {
+      clearInput(true, true);
+      updateSceneLabel();
+      scheduleMotion();
+    }
+    if (headphones.isTransitioning()) {
+      fishingFrameVisible = false;
+      hitRegions = runtimeHost.draw(ctx, buildFrame());
+      return;
     }
     const amount = isFishingVisible(fishing) ? fishing.amount : 0;
     const facing = gazeKey ? keyPosition(gazeKey, workstation.devicesFacePet).facing : 'left';
@@ -1256,11 +1329,17 @@ async function startBearScene(
       return;
     }
     const name = characterName(character);
-    const label = exitStartedAt !== null ? t('{name} is kicking off the desk to clock out', { name })
+    const label = exitStartedAt !== null || pendingExit ? t('{name} is kicking off the desk to clock out', { name })
       : entranceStartedAt !== null ? t('{name} is popping up from behind the keyboard', { name })
       : characterSwitch ? t('{name} is handing over to {other}', { name, other: characterName(characterSwitch.to) })
+      : headphones.phase === 'puttingOn' ? t('{name} is putting on headphones', { name })
+      : headphones.phase === 'takingOff' ? t('{name} is taking off headphones', { name })
       : cheekPinchGesture ? t("{name}'s cheek is being pinched", { name })
-      : activeIdle === null ? t('{name} is sitting at the keyboard and mouse', { name }) : idleDescription(character, activeIdle.kind);
+      : activeIdle === null
+        ? (headphones.isVisiblyWorn()
+          ? t('{name} is sitting at the keyboard and mouse with headphones on', { name })
+          : t('{name} is sitting at the keyboard and mouse', { name }))
+        : idleDescription(character, activeIdle.kind);
     canvas.setAttribute('aria-label', label);
   }
 
@@ -1288,10 +1367,18 @@ async function startBearScene(
       const targetMemberId = legacyCharacterToRef(selectedCharacter).memberId;
       const handoffPlan = actionRegistry.planHandoff(runtimeHost.memberId, targetMemberId);
       if (!handoffPlan.animate) {
+        headphones.resetToOff(true);
         character = selectedCharacter;
         syncActiveMember(targetMemberId);
         updateSceneLabel();
         status.textContent = t('Selected {name}', { name: characterName(character) });
+        return;
+      }
+      // The current selection is authoritative even if it changed during take-off.
+      if (headphones.pending?.kind === 'characterSwitch') return;
+      if (headphones.requestTakeOffFor({ kind: 'characterSwitch' }, now)) {
+        updateSceneLabel();
+        scheduleMotion();
         return;
       }
       characterSwitch = { to: selectedCharacter, startedAt: now };
@@ -1300,16 +1387,130 @@ async function startBearScene(
     }
   }
 
+  function isHeadphonePutOnBlocked(): boolean {
+    return (
+      isHidden()
+      || exitStartedAt !== null
+      || pendingExit
+      || entranceStartedAt !== null
+      || activeVectorRuntime !== null
+      || characterSwitch !== null
+      || selectedCharacter !== character
+      || restReminder !== null
+      || pendingSleep
+      || activeIdle !== null
+      || idleExit !== null
+      || headRubGesture !== null
+      || cheekPinchGesture !== null
+      || cheekPinch.amount > 0
+    );
+  }
+
+  function isInteractionBlocked(): boolean {
+    return isManualInteractionActive() || headphones.isTransitioning() || pendingExit;
+  }
+
+  function beginExitAnimation(now: number): void {
+    pendingExit = false;
+    exitStartedAt = now;
+    windowVisible = true;
+    syncPassThroughHover();
+    updateSceneLabel();
+    scheduleMotion();
+  }
+
+  function requestStartIdle(kind: IdleKind, now: number, manual = false): boolean {
+    if (actionRequiresHeadphonesOff(kind)
+      && headphones.requestTakeOffFor({ kind: 'idle', idleKind: kind, manual }, now)) {
+      stopHeadRub();
+      stopCheekPinch(true);
+      clearInput(true, true);
+      updateSceneLabel();
+      scheduleMotion();
+      return false;
+    }
+    startIdle(kind, now, manual);
+    return true;
+  }
+
+  function applyAccessoryPreferences(prefs: PetPreferences): void {
+    accessoryStates = { ...(prefs.accessories ?? {}) };
+    const savedHp = accessoryStates[accessoryStorageKey('builtin', '', BUILTIN_AIRPODS_MAX_ID)];
+    const hpEnabled = savedHp ? Boolean(savedHp.enabled) : Boolean(prefs.headphones);
+    const hpColor = savedHp && isAirPodsMaxColor(savedHp.variant) ? savedHp.variant : null;
+    const colorChanged = headphones.configuredColor !== hpColor;
+    headphones.setConfiguredColor(hpColor);
+    if (hpEnabled !== headphones.desired) {
+      setHeadphonesEnabled(hpEnabled);
+    } else if (colorChanged || activeVectorRuntime) {
+      render();
+    }
+  }
+
+  function setHeadphonesEnabled(enabled: boolean): void {
+    const now = performance.now();
+    if (activeVectorRuntime) {
+      headphones.desired = enabled;
+      headphones.pausedForBlocker = enabled;
+      return;
+    }
+    if (exitStartedAt !== null || pendingExit) {
+      headphones.desired = enabled;
+      return;
+    }
+    if (activeIdle && !restReminder && !actionRequiresHeadphonesOff(activeIdle.kind)) {
+      activeIdle = null;
+      idleExit = null;
+    }
+    const blockedNow = isHeadphonePutOnBlocked();
+    if (!blockedNow) {
+      stopHeadRub();
+      stopCheekPinch(true);
+      resetInput(true, true);
+    }
+    headphones.setDesired(enabled, now, blockedNow);
+    updateSceneLabel();
+    render();
+    scheduleMotion();
+  }
+
+  function advanceHeadphones(now: number): void {
+    if (activeVectorRuntime) return;
+    const { readyAction, changed } = headphones.advance(now);
+    if (changed) updateSceneLabel();
+    if (readyAction?.kind === 'exit') {
+      beginExitAnimation(now);
+      return;
+    }
+    // Character switches and rest reminders use the latest state in drawFrame.
+    if (readyAction?.kind !== 'idle' || isHidden() || exitStartedAt !== null || pendingExit
+      || characterSwitch || selectedCharacter !== character || restReminder) return;
+    if (readyAction.manual) {
+      stopCheekPinch(true);
+      // resetInput would synchronously render again before startIdle establishes the blocker.
+      clearInput(true, true);
+      idleExit = null;
+      lastActivityAt = now;
+    }
+    startIdle(readyAction.idleKind, now, readyAction.manual);
+    scheduleIdleTick(now);
+    scheduleMotion();
+  }
+
   function updateIdleScene(): void {
     window.clearTimeout(idleTimer);
     idleTimer = undefined;
     idleTimerAt = Infinity;
-    if (isHidden() || entranceStartedAt !== null || exitStartedAt !== null) return;
+    if (isHidden() || entranceStartedAt !== null || exitStartedAt !== null || pendingExit) return;
 
     const now = performance.now();
     if (activeVectorRuntime) {
       render();
       scheduleIdleTick(performance.now());
+      return;
+    }
+    if (headphones.isTransitioning() && !activeIdle) {
+      scheduleMotion();
       return;
     }
     if (activeIdle === null) {
@@ -1323,14 +1524,14 @@ async function startBearScene(
       }
       // On mouse move, only record the time; compute the next step from the latest activity time when the original timer expires.
       if (now >= lastActivityAt + longIdleDelay()) {
-        if (actionRegistry.hasIdleActions()) startIdle(pickLongIdle(now), now);
+        if (actionRegistry.hasIdleActions()) requestStartIdle(pickLongIdle(now), now, false);
       } else if (now >= nextShortIdleAt()) {
         shortIdleAttemptedForAt = lastActivityAt;
         shortIdleDelayMs = randomShortIdleDelay();
         if (actionRegistry.hasRandomActions() && Math.random() < shortIdleTriggerChance) {
           const picked = actionRegistry.pickWeightedRandomAction(Math.random, (entry) => isShortIdle(entry.action.id));
           if (picked && isShortIdle(picked.action.id)) {
-            startIdle(picked.action.id, now);
+            requestStartIdle(picked.action.id, now, false);
           } else {
             scheduleIdleTick(now);
             return;
@@ -1355,18 +1556,22 @@ async function startBearScene(
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
-    if (exitStartedAt !== null || isHidden() || characterSwitch) return;
+    if (exitStartedAt !== null || pendingExit || isHidden() || characterSwitch) return;
     if (!actionRegistry.findMenuAction(kind)) return;
     const now = performance.now();
     endEntrance(now);
     finishRestReminder(now);
+    stopHeadRub();
     stopCheekPinch(true);
-    resetInput(true, true);
+    clearInput(true, true);
+    if (!actionRequiresHeadphonesOff(kind)) headphones.cancelPendingIdle(now);
+    activeIdle = null;
     idleExit = null;
     lastActivityAt = now;
-    startIdle(kind, now, true);
+    if (requestStartIdle(kind, now, true)) {
+      scheduleIdleTick(now);
+    }
     render();
-    scheduleIdleTick(now);
     scheduleMotion();
   }
 
@@ -1389,6 +1594,10 @@ async function startBearScene(
   function wakeFromIdle(force = false): void {
     const now = performance.now();
     lastActivityAt = now;
+    if (!force && headphones.cancelAutoPending(now)) {
+      updateSceneLabel();
+      scheduleMotion();
+    }
     if (!force && isManualInteractionActive()) return;
     pendingSleep = false;
     if (activeIdle !== null) {
@@ -1474,7 +1683,7 @@ async function startBearScene(
         beginIdleExit(now, false, false);
         idleExit = null;
       }
-      startIdle('phone', now);
+      requestStartIdle('phone', now, false);
       render();
       scheduleIdleTick(now);
       scheduleMotion();
@@ -1526,7 +1735,7 @@ async function startBearScene(
         beginIdleExit(now, true, false);
       } else {
         idleExit = null;
-        startIdle('sleep', now);
+        requestStartIdle('sleep', now, false);
         render();
       }
       scheduleIdleTick(now);
@@ -1865,7 +2074,7 @@ async function startBearScene(
     clearKeyProjections();
     clearMouseClickEffects();
     render();
-    if (characterSwitch) scheduleMotion();
+    if (characterSwitch || headphones.isTransitioning()) scheduleMotion();
   }
 
   function resizeCanvas(): void {
@@ -2071,7 +2280,7 @@ async function startBearScene(
 
   function animate(time: number): void {
     frameId = null;
-    if (isHidden() && exitStartedAt === null) {
+    if (isHidden() && exitStartedAt === null && !pendingExit) {
       previousTime = 0;
       return;
     }
@@ -2109,7 +2318,9 @@ async function startBearScene(
     }
     const moving = exitStartedAt !== null
       ? exitElapsed < exitDuration
-      : !isHidden() && (interacting || idleExit || idleEntering || pendingSleep || characterSwitch || vectorHandoff || entranceStartedAt !== null);
+      : pendingExit
+        || (!isHidden() && (interacting || idleExit || idleEntering || pendingSleep || characterSwitch
+          || vectorHandoff || entranceStartedAt !== null || headphones.isTransitioning()));
     if (moving) {
       // Only sleep on a known static pose. Any input can preempt this wait.
       const wait = holdUntil && holdUntil - performance.now();
@@ -2124,9 +2335,11 @@ async function startBearScene(
       }
     } else {
       previousTime = 0;
-      if (exitStartedAt === null && !isHidden()) {
+      if (exitStartedAt === null && !pendingExit && !isHidden()) {
         scheduleTypingIdle();
-        if (!activeIdle && !idleExit && !pendingSleep) scheduleIdleTick(performance.now());
+        if (!activeIdle && !idleExit && !pendingSleep && !headphones.isTransitioning()) {
+          scheduleIdleTick(performance.now());
+        }
       }
     }
   }
@@ -2144,14 +2357,16 @@ async function startBearScene(
     updateScene(0, true);
     const idleEntering = !isHidden() && activeIdle !== null
       && performance.now() - activeIdle.startedAt < idleEnterDuration(activeIdle.kind);
-    if ((!isHidden() && (canvasProjections.length || mouseClickEffects.length || idleExit || idleEntering || pendingSleep || characterSwitch || vectorHandoff || entranceStartedAt !== null || activeVectorRuntime?.controller.isAnimating))
-      || exitStartedAt !== null) {
+    if ((!isHidden() && (canvasProjections.length || mouseClickEffects.length || idleExit || idleEntering
+      || pendingSleep || characterSwitch || vectorHandoff || entranceStartedAt !== null
+      || headphones.isTransitioning() || activeVectorRuntime?.controller.isAnimating))
+      || exitStartedAt !== null || pendingExit) {
       scheduleMotion();
     }
   }
 
   function scheduleMotion(): void {
-    if (isHidden() && exitStartedAt === null) return;
+    if (isHidden() && exitStartedAt === null && !pendingExit) return;
     if (heldFrameTimer !== undefined) cancelMotion();
     if (frameId === null) {
       if (previousTime === 0) cadence.reset();
@@ -2266,9 +2481,9 @@ async function startBearScene(
   }
 
   window.addEventListener('keydown', (event) => {
-    if (!inputEnabled || exitStartedAt !== null) return;
+    if (!inputEnabled || exitStartedAt !== null || pendingExit) return;
     recordActivity();
-    if (isManualInteractionActive()) return;
+    if (isInteractionBlocked()) return;
     if (event.target instanceof Element && header.contains(event.target)
       && (event.code === 'Space' || event.code === 'Enter' || event.code.startsWith('Arrow'))) return;
     const key = keyForCode(event.code, workstation.keyboardLayout);
@@ -2363,7 +2578,7 @@ async function startBearScene(
       return;
     }
     recordActivity();
-    if (isManualInteractionActive()) return;
+    if (isInteractionBlocked()) return;
     if (gesture) {
       if ((event.buttons & 1) === 0) {
         const stopped = gesture === cheekPinchGesture ? stopCheekPinch() : stopHeadRub();
@@ -2581,7 +2796,7 @@ async function startBearScene(
   if (!petWindow) canvas.addEventListener('pointerleave', () => canvas.classList.remove('head-rub-hover'));
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null) return;
+    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || exitStartedAt !== null || pendingExit) return;
     // Clicking the pet means looking at it: a free calibration sample for the eye tracker.
     const center = petCenter();
     if (lastGaze && center && performance.now() - lastGaze.at < 1_500 && !calibration) {
@@ -2594,7 +2809,7 @@ async function startBearScene(
       wakeByTouch();
       return;
     }
-    if (!inputEnabled || isManualInteractionActive()) {
+    if (!inputEnabled || isInteractionBlocked()) {
       if (event.isPrimary) startPetDragging();
       return;
     }
@@ -2801,6 +3016,7 @@ async function startBearScene(
         runtimeHost.activateRuntime(preparedRuntime, selection.memberId);
         activeVectorRuntime = isVectorRuntime(preparedRuntime) ? preparedRuntime : null;
         actionRegistry.bind(runtimeHost.runtime, runtimeHost.memberId);
+        headphones.resetToOff(true);
         const legacy = refToLegacyCharacter(selection);
         if (legacy) {
           character = legacy;
@@ -2877,6 +3093,7 @@ async function startBearScene(
         setKeyboardLayout(payload.keyboardLayout);
       }
       setProjectionEnabled(payload.keyProjection);
+      applyAccessoryPreferences(payload);
       setRestPreferences(payload.restReminder);
       cameraTiming = normalizeCameraTiming(payload.cameraTiming);
       cameraPresence?.setEyesShutAfter(cameraTiming.eyesClosedSeconds * 1_000);
@@ -2903,18 +3120,22 @@ async function startBearScene(
       });
     }
     void petWindow.listen<PetAction>('pet-input', ({ payload }) => {
-      if (payload.kind === 'reset') nativeMouse = false;
-      if (!inputEnabled || isHidden() || exitStartedAt !== null) return;
-      if (payload.kind !== 'reset') recordActivity();
-      if (isManualInteractionActive()) return;
+      if (payload.kind === 'reset') {
+        nativeMouse = false;
+        if (!inputEnabled || exitStartedAt !== null || pendingExit) return;
+        if (isHidden() || isInteractionBlocked()) clearInput(true, true);
+        else resetInput(true, true);
+        return;
+      }
+      if (!inputEnabled || isHidden() || exitStartedAt !== null || pendingExit) return;
+      recordActivity();
+      if (isInteractionBlocked()) return;
       if (payload.kind === 'mouse') {
         nativeMouse = true;
         moveMouse(payload.dx, payload.dy);
       } else if (payload.kind === 'mouseButton') {
         nativeMouse = true;
         setMouseButton(payload.button, payload.down);
-      } else if (payload.kind === 'reset') {
-        resetInput(true, true);
       } else if (payload.kind === 'key' || payload.kind === 'backgroundKey') {
         const source = `background:${payload.code}`;
         if (!payload.down) {
@@ -2950,31 +3171,41 @@ async function startBearScene(
       void runGazeCalibration();
     });
     void petWindow.listen('pet-exit', () => {
-      if (exitStartedAt !== null) return;
+      if (exitStartedAt !== null || pendingExit) return;
       activation.beginExit();
+      const now = performance.now();
       const exitPlan = actionRegistry.planExit();
       exitDuration = exitPlan.durationMs;
+      pendingExit = true;
       vectorHandoff = null;
       activeVectorRuntime?.controller.reset();
-      endEntrance();
-      finishRestReminder(performance.now());
+      endEntrance(now);
+      finishRestReminder(now);
       wakeFromIdle(true);
+      idleExit = null;
+      stopHeadRub();
       stopCheekPinch(true);
       resetInput(true, true);
       clearKeyProjections();
       clearMouseClickEffects();
       clearRestTimer();
-      exitStartedAt = performance.now();
       if (!exitPlan.animate) {
+        pendingExit = false;
+        headphones.resetToOff(true);
+        exitStartedAt = now;
         cancelMotion();
         ctx.clearRect(0, 0, scene.width, scene.height);
         runtimeHost.releaseLayers(false);
         return;
       }
-      windowVisible = true;
-      syncPassThroughHover();
-      updateSceneLabel();
-      scheduleMotion();
+      if (!activeVectorRuntime && headphones.requestTakeOffFor({ kind: 'exit' }, now)) {
+        windowVisible = true;
+        syncPassThroughHover();
+        updateSceneLabel();
+        scheduleMotion();
+        return;
+      }
+      beginExitAnimation(now);
     });
     window.addEventListener('focus', () => resetInput(false));
   }
@@ -2984,10 +3215,19 @@ async function startBearScene(
     window.clearTimeout(hiddenLayerTimer);
     hiddenLayerTimer = undefined;
     if (isHidden()) {
+      if (pendingExit || exitStartedAt !== null) return;
       cancelMotion();
       activeVectorRuntime?.controller.reset();
       vectorIdle = undefined;
       vectorHandoff = null;
+      if (headphones.phase === 'puttingOn') {
+        headphones.phase = 'wearing';
+        headphones.progress = 1;
+      } else if (headphones.phase === 'takingOff') {
+        headphones.phase = 'off';
+        headphones.progress = 0;
+        headphones.pending = null;
+      }
       if (restReminder) {
         const now = performance.now();
         beginIdleExit(now);
@@ -3019,7 +3259,9 @@ async function startBearScene(
     // updateIdleScene paints an active idle animation itself.
     if (!activeIdle || exitStartedAt !== null) render();
     updateIdleScene();
-    if (characterSwitch || vectorHandoff || idleExit || pendingSleep || exitStartedAt !== null) scheduleMotion();
+    if (characterSwitch || vectorHandoff || idleExit || pendingSleep || exitStartedAt !== null || pendingExit || headphones.isTransitioning()) {
+      scheduleMotion();
+    }
   }
   document.addEventListener('visibilitychange', () => {
     const alreadyShown = nativeReveal && !document.hidden;
@@ -3071,6 +3313,6 @@ async function startBearScene(
       },
     });
   }
-  if (entranceStartedAt !== null) scheduleMotion();
+  if (entranceStartedAt !== null || headphones.isTransitioning()) scheduleMotion();
   updateIdleScene();
 }

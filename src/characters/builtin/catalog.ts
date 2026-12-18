@@ -1,5 +1,6 @@
+import { builtinAccessoriesFor } from '../../accessories';
 import { isValidCharacterRef, resolveCharacter } from '../catalog';
-import type { CharacterRef, LegacyCharacterName, PackSummary } from '../types';
+import type { CharacterRef, LegacyCharacterName, MemberSummary, PackSummary } from '../types';
 
 export const BUILTIN_PACK_ID = 'builtin.yierbubu';
 export const BUILTIN_MEMBER_YIER = 'yier';
@@ -24,9 +25,9 @@ export const BUILTIN_PACK_SUMMARY: PackSummary = Object.freeze({
   author: 'YIERBUBU',
   builtin: true,
   members: Object.freeze([
-    Object.freeze({ id: BUILTIN_MEMBER_YIER, name: 'Yier' }),
-    Object.freeze({ id: BUILTIN_MEMBER_BUBU, name: 'Bubu' }),
-  ]) as readonly [{ readonly id: string; readonly name: string }, { readonly id: string; readonly name: string }],
+    Object.freeze({ id: BUILTIN_MEMBER_YIER, name: 'Yier', accessories: builtinAccessoriesFor('一二') }),
+    Object.freeze({ id: BUILTIN_MEMBER_BUBU, name: 'Bubu', accessories: builtinAccessoriesFor('布布') }),
+  ]) as readonly [MemberSummary, MemberSummary],
 });
 
 export function isLegacyCharacterName(value: unknown): value is LegacyCharacterName {
