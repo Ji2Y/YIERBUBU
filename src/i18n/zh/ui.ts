@@ -122,6 +122,7 @@ export const ui: Record<string, string> = {
   'The camera was disconnected or taken by another app.': '摄像头已断开，或被其他应用占用。',
   'Camera access was denied. Allow it in System Settings → Privacy & Security → Camera.': '摄像头权限被拒绝。请在系统设置的「隐私与安全性 → 摄像头」中允许。',
   'No camera found.': '未找到摄像头。',
+  'The camera could not be started. Close other apps using it and toggle this setting off and on.': '无法启动摄像头。请关闭正在使用摄像头的其他应用，然后关闭再重新打开此设置。',
 
   // pet-menu.html / petMenu.ts
   'Pet quick menu': '桌宠快捷菜单',

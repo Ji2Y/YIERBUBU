@@ -77,6 +77,34 @@ function loadDetectors(): Promise<Detectors> {
   return detectorsPromise;
 }
 
+// Cameras differ in what they can deliver; WebKit rejects the whole request ("Invalid constraint")
+// when one setting cannot be met. Try what we would like first, then progressively less.
+const cameraRequests: readonly MediaStreamConstraints[] = [
+  { audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } } },
+  { audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 } } },
+  { audio: false, video: true },
+];
+
+function errorName(error: unknown): string {
+  // WebKit's OverconstrainedError is not a DOMException, so read the name off any error object.
+  return typeof error === 'object' && error !== null && 'name' in error ? String((error as { name: unknown }).name) : '';
+}
+
+async function openCamera(): Promise<MediaStream> {
+  let lastError: unknown = null;
+  for (const request of cameraRequests) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(request);
+    } catch (error) {
+      lastError = error;
+      const name = errorName(error);
+      // Permission problems and a missing camera do not get better with looser settings.
+      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotFoundError') throw error;
+    }
+  }
+  throw lastError;
+}
+
 function boxOfLandmarks(landmarks: readonly NormalizedLandmark[]): Box | null {
   if (!landmarks.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -173,13 +201,7 @@ export class CameraPresence {
       return;
     }
     try {
-      const [stream, detectors] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 30 } },
-        }),
-        loadDetectors(),
-      ]);
+      const [stream, detectors] = await Promise.all([openCamera(), loadDetectors()]);
       if (generation !== this.generation) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -213,13 +235,15 @@ export class CameraPresence {
       this.schedule(generation, presentIntervalMs, detectors);
     } catch (error) {
       if (generation !== this.generation) return;
-      const name = error instanceof DOMException ? error.name : '';
+      const name = errorName(error);
       this.teardown();
       this.running = false;
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         this.callbacks.onStatus('denied', 'Camera access was denied. Allow it in System Settings → Privacy & Security → Camera.');
-      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      } else if (name === 'NotFoundError') {
         this.callbacks.onStatus('error', 'No camera found.');
+      } else if (name === 'OverconstrainedError' || name === 'NotReadableError') {
+        this.callbacks.onStatus('error', 'The camera could not be started. Close other apps using it and toggle this setting off and on.');
       } else {
         this.callbacks.onStatus('error', error instanceof Error ? error.message : String(error));
       }
