@@ -82,7 +82,7 @@ Turn it on under **Settings → Camera Presence**.
   - `npx tsc --noEmit`, `npm run build` and every Node check in CI, including the new `check-camera-presence.mjs` and `check-gaze.mjs` and upstream's `check-headphones.mjs`.
   - Pixel check: 604 frames, 0 diffs.
 - **Rust:** `cargo test --locked` on Linux, 32 passed. CI also builds and tests on Windows and macOS.
-- **Real hardware:** tested by the fork owner on an M4 Mac Studio with a USB webcam:
+- **Real hardware:** tested by the fork owner on a Mac with a webcam:
   - typing copy
   - slacking / caught
   - eyes closed
@@ -173,7 +173,7 @@ Turn it on under **Settings → Camera Presence**.
   - `npx tsc --noEmit`、`npm run build` 以及 CI 中的所有 Node 检查，包括新增的 `check-camera-presence.mjs`、`check-gaze.mjs` 和上游的 `check-headphones.mjs`。
   - 像素检查：604 帧，0 差异。
 - **Rust：** Linux 上 `cargo test --locked` 通过 32 项；CI 也会在 Windows 和 macOS 上构建和测试。
-- **真机测试：** fork 作者在 M4 Mac Studio + USB 摄像头上测试了：
+- **真机测试：** fork 作者在 Mac + 摄像头上测试了：
   - 模仿打字
   - 摸鱼 / 被抓包
   - 闭眼
