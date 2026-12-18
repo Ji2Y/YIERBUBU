@@ -100,18 +100,19 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   let update = tracker.push({ at: 1_000, faces: [closed], objects: [] });
   assert.equal(update.asleep, false);
   update = tracker.push({ at: 5_000, faces: [{ ...face, eyesClosed: 0.45 }], objects: [] });
-  assert.equal(update.asleep, false, 'half-closed keeps counting but is not asleep yet');
-  update = tracker.push({ at: 10_999, faces: [closed], objects: [] });
-  assert.equal(update.asleep, false, 'not before 10 s');
-  update = tracker.push({ at: 11_000, faces: [closed], objects: [] });
+  assert.equal(update.asleep, false, 'half-closed restarts the count');
+  update = tracker.push({ at: 6_000, faces: [closed], objects: [] });
+  update = tracker.push({ at: 15_999, faces: [closed], objects: [] });
+  assert.equal(update.asleep, false, 'not before 10 s of closed eyes');
+  update = tracker.push({ at: 16_000, faces: [closed], objects: [] });
   assert.deepEqual([update.asleep, update.asleepChanged], [true, true]);
-  update = tracker.push({ at: 12_000, faces: [], objects: [person] });
+  update = tracker.push({ at: 17_000, faces: [], objects: [person] });
   assert.deepEqual([update.present, update.asleep], [true, true], 'head down on the desk');
-  update = tracker.push({ at: 13_000, faces: [closed], objects: [cupAtMouth] });
+  update = tracker.push({ at: 18_000, faces: [closed], objects: [cupOnDesk] });
   assert.equal(update.activity, null, 'no snacking while asleep');
-  update = tracker.push({ at: 14_000, faces: [open], objects: [] });
+  update = tracker.push({ at: 19_000, faces: [open], objects: [] });
   assert.equal(update.asleep, true, 'one open-eyed sample (a blink) is not enough');
-  update = tracker.push({ at: 15_000, faces: [open], objects: [] });
+  update = tracker.push({ at: 20_000, faces: [open], objects: [] });
   assert.deepEqual([update.asleep, update.asleepChanged], [false, true]);
   // Leaving the desk clears "asleep".
   tracker.push({ at: 31_000, faces: [closed], objects: [] });
@@ -282,6 +283,44 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   const handAtMouth = { points: [{ x: 0.5, y: 0.47 }, { x: 0.52, y: 0.5 }] };
   for (let at = 500; at <= 8_000; at += 500) update = eater.push({ at, faces: [open], objects: [], hands: [handAtMouth] });
   assert.equal(update.eyesShut, false);
+}
+
+// The owner's report: drank, then it "ate", drank again and it fell asleep after ~10 s.
+// Drinking reads as closed eyes (head back, cup over the face) and lost face samples; sips without a
+// recognised cup looked like bites. None of that may become sleep, eyes shut or eating.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const open = { ...face, eyesClosed: 0.2, noseDrop: 0.2 };
+  const drinkingFace = { ...face, eyesClosed: 0.75, noseDrop: 0.12 };
+  const handAtLips = { points: [{ x: 0.5, y: 0.47 }, { x: 0.52, y: 0.55 }] };
+  const handDown = { points: [{ x: 0.5, y: 0.9 }] };
+  tracker.noteInput(0);
+  let at = 0;
+  const step = (faces, objects, hands) => { at += 500; return tracker.push({ at, faces, objects, hands }); };
+  for (let i = 0; i < 20; i++) step([open], i % 2 ? null : [], i % 2 ? null : [handDown]);
+  const kinds = [];
+  // Sip 1: cup recognised, eyes read closed, face sometimes lost.
+  for (let i = 0; i < 12; i++) {
+    const full = i % 2 === 0;
+    const update = step(i % 3 === 2 ? [] : [drinkingFace], full ? [cupAtMouth] : null, full ? [handAtLips] : null);
+    if (update.activity) kinds.push(update.activity.kind);
+    assert.equal(update.asleep || update.eyesShut, false, `sip 1 at ${at}`);
+  }
+  for (let i = 0; i < 6; i++) step([open], i % 2 ? null : [], i % 2 ? null : [handDown]);
+  // Sip 2: the cup is not recognised this time, only the hand at the lips.
+  for (let i = 0; i < 16; i++) {
+    const full = i % 2 === 0;
+    const update = step(i % 3 === 2 ? [] : [drinkingFace], full ? [] : null, full ? [handAtLips] : null);
+    if (update.activity) kinds.push(update.activity.kind);
+    assert.equal(update.asleep || update.eyesShut, false, `sip 2 at ${at}`);
+  }
+  // Put the cup down, sit still without typing for a while: still awake.
+  for (let i = 0; i < 30; i++) {
+    const update = step([open], i % 2 ? null : [], i % 2 ? null : [handDown]);
+    assert.equal(update.asleep || update.eyesShut, false, `after drinking at ${at}`);
+  }
+  assert.ok(kinds.length > 0 && kinds.every(kind => kind === 'drinking'), `only drinking, got ${kinds}`);
 }
 
 console.log('camera presence checks passed');

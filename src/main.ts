@@ -1721,7 +1721,8 @@ async function startBearScene(
   /** The camera sees the owner asleep at the desk: the pet dozes off too (and stays asleep until clicked). */
   function handleOwnerAsleep(asleep: boolean): void {
     ownerAsleep = asleep;
-    if (asleep && !napLocked && !ownerAway && cameraEnabled && !activeVectorRuntime && !isHidden()
+    // Never doze off in the middle of eating or drinking along with the owner.
+    if (asleep && !napLocked && !ownerAway && cameraEnabled && !activeVectorRuntime && !isHidden() && !activeIdle?.manual
       && exitStartedAt === null && !characterSwitch) {
       cancelNoticing();
       const now = performance.now();
