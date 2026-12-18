@@ -175,6 +175,7 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | **Pick up your phone** (phone in view or eyes down, no typing for 5 s) | Sneak a look at their phone too, and put it away when you do |
 | **Leave the desk** (no face or person for ~12 s) | Slack off right away; after ~3 min away they nap |
 | **Come back while they slack** | Keep slacking for 3 s, then realise they are being watched — sweat drop, back to work (start typing and they are caught at once) |
+| **Close your eyes** (3 s, not typing) | Nobody is watching — they start procrastinating right away. Open your eyes and 3 s later they notice: sweat drop, back to work |
 | **Doze off at the desk** (eyes closed ~10 s and no typing for 30 s) | Fall asleep too |
 | **Come back / wake up / type while they nap** | Keep sleeping — keyboard and mouse won't wake them. **Pat or pinch the pet** (any click on it) to wake them. This applies to every nap while the feature is on |
 | **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. At least one full loop, repeated while you keep going |

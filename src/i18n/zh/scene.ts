@@ -62,4 +62,5 @@ export const scene: Record<string, string> = {
   'Having a snack with you.': '陪你一起吃点东西。',
   'Slacking off while you are gone.': '你不在，正在摸鱼。',
   'On the phone, just like you.': '和你一样在玩手机。',
+  'Slacking off while your eyes are closed.': '趁你闭眼，正在摸鱼。',
 };

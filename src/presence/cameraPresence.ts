@@ -16,6 +16,8 @@ export type { CameraStatus };
 
 export interface CameraPresenceCallbacks {
   onPresence(present: boolean): void;
+  /** The owner has closed their eyes for a few seconds (nobody watching the pet) or opened them. */
+  onOwnerEyesShut?(shut: boolean): void;
   /** The owner dozed off at the desk (eyes closed for a while, no typing) or woke up again. */
   onOwnerAsleep?(asleep: boolean): void;
   /** The owner is looking at their phone instead of working, or stopped. */
@@ -26,7 +28,8 @@ export interface CameraPresenceCallbacks {
   onDiagnostics?(summary: string): void;
 }
 
-const presentIntervalMs = 1_000;
+// Face every sample (eyes need a fine time resolution); hands and objects every other sample.
+const presentIntervalMs = 500;
 const awayIntervalMs = 1_500;
 const retryAfterErrorMs = 15_000;
 // Frames that stop changing (WebKit paused the hidden video, camera frozen) are not "nobody here".
@@ -166,6 +169,7 @@ function summarize(faces: readonly FaceObservation[], hands: readonly HandObserv
     update.present ? 'present' : 'away',
   ];
   if (update.asleep) parts.push('asleep');
+  else if (update.eyesShut) parts.push('eyes shut');
   if (update.onPhone) parts.push('on phone');
   if (update.activity) parts.push(update.activity.kind);
   return parts.join(' · ');
@@ -183,6 +187,7 @@ export class CameraPresence {
   private lastVideoTime = -1;
   private staleSamples = 0;
   private failedSamples = 0;
+  private sampleCount = 0;
 
   constructor(private readonly callbacks: CameraPresenceCallbacks) {}
 
@@ -275,6 +280,7 @@ export class CameraPresence {
 
   private emit(update: PresenceUpdate): void {
     if (update.changed) this.callbacks.onPresence(update.present);
+    if (update.eyesShutChanged) this.callbacks.onOwnerEyesShut?.(update.eyesShut);
     if (update.asleepChanged) this.callbacks.onOwnerAsleep?.(update.asleep);
     if (update.onPhoneChanged) this.callbacks.onOwnerOnPhone?.(update.onPhone);
     if (update.activity) this.callbacks.onActivity(update.activity);
@@ -336,22 +342,25 @@ export class CameraPresence {
     const width = video.videoWidth;
     const height = video.videoHeight;
     let faces: FaceObservation[];
-    let hands: HandObservation[];
-    let objects: ObjectObservation[];
+    let hands: HandObservation[] | null = null;
+    let objects: ObjectObservation[] | null = null;
+    const full = this.sampleCount++ % 2 === 0;
     try {
       const faceResult = detectors.face.detectForVideo(video, timestamp);
       faces = faceResult.faceLandmarks.flatMap((landmarks, index) => {
         const face = faceObservation(landmarks, faceResult.faceBlendshapes[index]?.categories ?? []);
         return face ? [face] : [];
       });
-      hands = detectors.hands.detectForVideo(video, timestamp).landmarks.map(landmarks => ({
-        points: handPointIndices.flatMap(index => (landmarks[index] ? [{ x: landmarks[index].x, y: landmarks[index].y }] : [])),
-      }));
-      objects = detectors.objects.detectForVideo(video, timestamp).detections.flatMap((detection) => {
-        const box = normalizedBox(detection.boundingBox, width, height);
-        const category = detection.categories[0];
-        return box && category ? [{ label: category.categoryName, score: category.score, box }] : [];
-      });
+      if (full) {
+        hands = detectors.hands.detectForVideo(video, timestamp).landmarks.map(landmarks => ({
+          points: handPointIndices.flatMap(index => (landmarks[index] ? [{ x: landmarks[index].x, y: landmarks[index].y }] : [])),
+        }));
+        objects = detectors.objects.detectForVideo(video, timestamp).detections.flatMap((detection) => {
+          const box = normalizedBox(detection.boundingBox, width, height);
+          const category = detection.categories[0];
+          return box && category ? [{ label: category.categoryName, score: category.score, box }] : [];
+        });
+      }
     } catch (error) {
       // A failed frame is not an empty room: don't let errors make the owner "away".
       console.error('camera presence sample failed', error);
@@ -366,7 +375,7 @@ export class CameraPresence {
     this.failedSamples = 0;
     const update = this.tracker.push({ at: performance.now(), faces, objects, hands });
     this.emit(update);
-    this.callbacks.onDiagnostics?.(summarize(faces, hands, objects, update));
+    if (hands && objects) this.callbacks.onDiagnostics?.(summarize(faces, hands, objects, update));
     this.schedule(generation, update.present ? presentIntervalMs : awayIntervalMs, detectors);
   }
 }

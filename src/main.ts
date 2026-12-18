@@ -597,6 +597,8 @@ async function startBearScene(
   // caughtDelayMs, ignoring keyboard & mouse, then notices it is being watched.
   let noticing = false;
   let ownerOnPhone = false;
+  // The owner's eyes have been closed for a few seconds: nobody is watching, so the pet slacks off.
+  let ownerEyesShut = false;
   let caughtTimer: number | undefined;
   let cameraDiagnostics = '';
   let cameraEnabled = false;
@@ -1308,7 +1310,7 @@ async function startBearScene(
   // Also true while the camera says the owner is away or the pet is in a locked nap:
   // keyboard & mouse are then neither mirrored nor able to wake the pet.
   function isManualInteractionActive(): boolean {
-    return Boolean(ownerAway || napLocked || noticing || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
+    return Boolean(ownerAway || ownerEyesShut || napLocked || noticing || activeIdle?.manual || (idleExit?.kind === 'desk' && idleExit.manual));
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
@@ -1379,6 +1381,7 @@ async function startBearScene(
     if (activeIdle?.manual && (activeIdle.kind === 'tea' || activeIdle.kind === 'boba')) return 'Having a drink with you.';
     if (activeIdle?.manual && (activeIdle.kind === 'noodle' || activeIdle.kind === 'drumstick')) return 'Having a snack with you.';
     if (ownerAway) return 'Slacking off while you are gone.';
+    if (ownerEyesShut) return 'Slacking off while your eyes are closed.';
     if (ownerOnPhone && activeIdle?.kind === 'phone') return 'On the phone, just like you.';
     return undefined;
   }
@@ -1406,6 +1409,7 @@ async function startBearScene(
       if (ownerAway) handleOwnerBack();
       if (ownerAsleep) handleOwnerAsleep(false);
       if (ownerOnPhone) handleOwnerOnPhone(false);
+      if (ownerEyesShut) handleOwnerEyesShut(false);
     }
     // Back and already typing: caught red-handed right away.
     if (noticing) noticeBeingWatched();
@@ -1451,7 +1455,7 @@ async function startBearScene(
   function noticeBeingWatched(): void {
     cancelNoticing();
     const wasSlacking = isSlackingOff();
-    if (napLocked || ownerAway || isHidden() || exitStartedAt !== null) return;
+    if (napLocked || ownerAway || ownerEyesShut || isHidden() || exitStartedAt !== null) return;
     if (!wasSlacking) return;
     const now = performance.now();
     wakeFromIdle(true);
@@ -1492,13 +1496,31 @@ async function startBearScene(
     if (ownerAway) return;
     cancelNoticing();
     ownerAway = true;
-    const now = performance.now();
-    if (!isHidden() && exitStartedAt === null) {
-      resetInput(true, true);
-      // Pretend the desk has been quiet long enough for a long idle now and a nap in awayNapAfterMs.
-      lastActivityAt = Math.min(lastActivityAt, now - (deepSleepIdleMs - awayNapAfterMs));
-      vectorIdle = undefined;
-      if (!activeIdle && !idleExit && !pendingSleep) scheduleIdleTick(now);
+    // Slack off now; nap after awayNapAfterMs.
+    startSlackingUnwatched(performance.now(), awayNapAfterMs);
+    publishPresence();
+  }
+
+  /** Nobody is watching (owner away or eyes shut): stop mirroring input and slack off right away. */
+  function startSlackingUnwatched(now: number, napAfterMs: number | null): void {
+    if (napLocked || isHidden() || exitStartedAt !== null) return;
+    resetInput(true, true);
+    // Pretend the desk has been quiet long enough for a long idle now (and, if asked, a nap later).
+    const quietFor = napAfterMs === null ? longIdleDelay() : deepSleepIdleMs - napAfterMs;
+    lastActivityAt = Math.min(lastActivityAt, now - quietFor);
+    vectorIdle = undefined;
+    if (!activeIdle && !idleExit && !pendingSleep) scheduleIdleTick(now);
+  }
+
+  /** The owner closed their eyes for a few seconds (slack off) or opened them again (notice in 3 s). */
+  function handleOwnerEyesShut(shut: boolean): void {
+    if (ownerEyesShut === shut) return;
+    ownerEyesShut = shut;
+    if (shut) {
+      cancelNoticing();
+      if (!ownerAway) startSlackingUnwatched(performance.now(), null);
+    } else if (!ownerAway) {
+      startNoticing();
     }
     publishPresence();
   }
@@ -1507,6 +1529,12 @@ async function startBearScene(
   function handleOwnerBack(): void {
     if (!ownerAway) return;
     ownerAway = false;
+    if (!ownerEyesShut) startNoticing();
+    publishPresence();
+  }
+
+  /** Someone is watching again: keep slacking for caughtDelayMs, then get caught. */
+  function startNoticing(): void {
     if (!napLocked && !isHidden() && exitStartedAt === null && cameraEnabled) {
       // Keep slacking for a moment before realising someone is watching.
       noticing = true;
@@ -1550,6 +1578,7 @@ async function startBearScene(
       napLocked = false;
       ownerAsleep = false;
       ownerOnPhone = false;
+      ownerEyesShut = false;
       cameraDiagnostics = '';
       handleOwnerBack();
       cancelNoticing();
@@ -1565,6 +1594,7 @@ async function startBearScene(
       onPresence: present => (present ? handleOwnerBack() : handleOwnerAway()),
       onActivity: handleOwnerSnack,
       onOwnerAsleep: handleOwnerAsleep,
+      onOwnerEyesShut: handleOwnerEyesShut,
       onOwnerOnPhone: handleOwnerOnPhone,
       onDiagnostics: (summary) => {
         cameraDiagnostics = summary;
@@ -2774,8 +2804,9 @@ async function startBearScene(
         touch: () => (napLocked || ownerAway || noticing) && wakeByTouch(),
         sleep: () => handleOwnerAsleep(true),
         phone: (on = true) => handleOwnerOnPhone(on),
+        eyes: (shut = true) => handleOwnerEyesShut(shut),
         wake: () => handleOwnerAsleep(false),
-        state: () => ({ ownerAway, napLocked, ownerAsleep, ownerOnPhone, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
+        state: () => ({ ownerAway, ownerEyesShut, napLocked, ownerAsleep, ownerOnPhone, noticing, idle: activeIdle?.kind ?? null, manual: Boolean(activeIdle?.manual), camera: cameraStatus.status }),
       },
     });
   }

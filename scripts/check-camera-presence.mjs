@@ -229,4 +229,33 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   }
 }
 
+// Eyes shut for 3 s (no typing) → nobody watching; open again → watching. Thresholds follow
+// the owner's usual open-eye score (a high webcam reads open eyes as ~0.36).
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const openHigh = { ...face, eyesClosed: 0.36 };
+  let update;
+  for (let at = 500; at <= 20_000; at += 500) {
+    update = tracker.push({ at, faces: [openHigh], objects: at % 1_000 === 0 ? [] : null });
+    assert.equal(update.eyesShut, false, '0.36 is this owner\'s open eyes');
+  }
+  // 0.55 is below their "closed" line (0.36 + 0.22 = 0.58): still open-ish, nothing happens.
+  for (let at = 20_500; at <= 26_000; at += 500) update = tracker.push({ at, faces: [{ ...face, eyesClosed: 0.55 }], objects: null });
+  assert.equal(update.eyesShut, false);
+  const shut = { ...face, eyesClosed: 0.85 };
+  update = tracker.push({ at: 26_500, faces: [shut], objects: null });
+  update = tracker.push({ at: 29_000, faces: [shut], objects: null });
+  assert.equal(update.eyesShut, false, 'not before 3 s');
+  update = tracker.push({ at: 29_500, faces: [shut], objects: null });
+  assert.deepEqual([update.eyesShut, update.eyesShutChanged, update.asleep], [true, true, false]);
+  update = tracker.push({ at: 30_000, faces: [openHigh], objects: null });
+  assert.deepEqual([update.eyesShut, update.eyesShutChanged], [false, true], 'eyes open again');
+  // Typing with the eyes reading "closed" (looking at the keys) never counts.
+  for (let at = 30_500; at <= 40_000; at += 500) {
+    tracker.noteInput(at - 100);
+    assert.equal(tracker.push({ at, faces: [shut], objects: null }).eyesShut, false);
+  }
+}
+
 console.log('camera presence checks passed');

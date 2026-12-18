@@ -1,7 +1,7 @@
 // Pure presence/activity logic for the camera feature. It knows nothing about the camera or
 // MediaPipe: it receives detections per sample (plus "the owner just typed / moved the mouse")
 // and decides what the owner is up to, so the pet can copy it:
-//   present / away, dozed off, on their phone, eating, drinking.
+//   present / away, eyes shut (not watching), dozed off, on their phone, eating, drinking.
 // Kept separate so it can be tested without a camera.
 //
 // Ground rule: keyboard & mouse input is proof the owner is here and awake. The camera can be
@@ -67,6 +67,9 @@ export interface PresenceUpdate {
   present: boolean;
   /** True when `present` flipped on this update. */
   changed: boolean;
+  /** The owner has had their eyes closed for a few seconds without typing: nobody is watching the pet. */
+  eyesShut: boolean;
+  eyesShutChanged: boolean;
   /** The owner is at the desk with their eyes closed for a while, and not typing (dozed off). */
   asleep: boolean;
   asleepChanged: boolean;
@@ -84,6 +87,8 @@ export interface PresenceTrackerOptions {
   returnSamples?: number;
   /** How long the eyes must stay closed (without any input) before the owner counts as asleep. */
   asleepAfterMs?: number;
+  /** How long the eyes must stay closed (without any input) before nobody counts as watching. */
+  eyesShutAfterMs?: number;
 }
 
 const drinkLabels = new Set(['cup', 'bottle', 'wine glass']);
@@ -111,8 +116,14 @@ const bitesForEating = 2;
 // Head tilted back by this much (noseDrop below the owner's usual value) while the hand is at the mouth = drinking.
 const drinkTiltMin = 0.04;
 
-const eyesClosedMin = 0.5;
-const eyesOpenMax = 0.35;
+// Eye-blink scores vary per face and camera angle (a webcam above eye level reads open eyes as
+// ~0.35). Thresholds sit above the owner's usual open-eye score, learnt while their eyes are open.
+const eyesClosedMinFloor = 0.5;
+const eyesOpenMaxFloor = 0.4;
+const eyesClosedMargin = 0.22;
+const eyesOpenMargin = 0.1;
+const eyesBaselineStart = 0.2;
+const eyesShutQuietMs = 3_000;
 const wakeSamples = 2;
 // Looking down at the keys reads as "eyes closed": only count sleep with no input for this long.
 const asleepQuietMs = 30_000;
@@ -179,6 +190,9 @@ export class PresenceTracker {
   private readonly awayAfterMs: number;
   private readonly returnSamples: number;
   private readonly asleepAfterMs: number;
+  private readonly eyesShutAfterMs: number;
+  eyesShut = false;
+  private eyesBaseline = eyesBaselineStart;
   private lastSeenAt: number | null = null;
   private lastInputAt = -Infinity;
   private seenStreak = 0;
@@ -195,12 +209,14 @@ export class PresenceTracker {
     this.awayAfterMs = options.awayAfterMs ?? 12_000;
     this.returnSamples = options.returnSamples ?? 2;
     this.asleepAfterMs = options.asleepAfterMs ?? 10_000;
+    this.eyesShutAfterMs = options.eyesShutAfterMs ?? 3_000;
   }
 
   /** Forget history, e.g. after the camera restarts. The owner is assumed present. */
   reset(at: number): void {
     this.present = true;
     this.asleep = false;
+    this.eyesShut = false;
     this.onPhone = false;
     this.lastSeenAt = at;
     this.seenStreak = 0;
@@ -218,11 +234,12 @@ export class PresenceTracker {
    * the camera thinks.
    */
   noteInput(at: number): PresenceUpdate {
-    const before = { present: this.present, asleep: this.asleep, onPhone: this.onPhone };
+    const before = this.snapshot();
     this.lastInputAt = at;
     this.lastSeenAt = at;
     this.present = true;
     this.asleep = false;
+    this.eyesShut = false;
     this.onPhone = false;
     this.eyesClosedSince = null;
     this.recentPhone = [];
@@ -230,7 +247,7 @@ export class PresenceTracker {
   }
 
   push(sample: PresenceSample): PresenceUpdate {
-    const before = { present: this.present, asleep: this.asleep, onPhone: this.onPhone };
+    const before = this.snapshot();
     if (this.lastSeenAt === null) this.lastSeenAt = sample.at;
     const face = sample.faces.reduce<FaceObservation | null>(
       (best, next) => (!best || area(next.box) > area(best.box) ? next : best), null);
@@ -270,9 +287,14 @@ export class PresenceTracker {
     return this.result(before, activity);
   }
 
-  private result(before: { present: boolean; asleep: boolean; onPhone: boolean }, activity: ActivitySighting | null): PresenceUpdate {
+  private snapshot(): { present: boolean; eyesShut: boolean; asleep: boolean; onPhone: boolean } {
+    return { present: this.present, eyesShut: this.eyesShut, asleep: this.asleep, onPhone: this.onPhone };
+  }
+
+  private result(before: ReturnType<PresenceTracker['snapshot']>, activity: ActivitySighting | null): PresenceUpdate {
     return {
       present: this.present, changed: before.present !== this.present,
+      eyesShut: this.eyesShut, eyesShutChanged: before.eyesShut !== this.eyesShut,
       asleep: this.asleep, asleepChanged: before.asleep !== this.asleep,
       onPhone: this.onPhone, onPhoneChanged: before.onPhone !== this.onPhone,
       activity,
@@ -282,23 +304,30 @@ export class PresenceTracker {
   private updateSleep(at: number, face: FaceObservation | null, quietMs: number): void {
     if (!this.present) {
       this.asleep = false;
+      this.eyesShut = false;
       this.eyesClosedSince = null;
       this.eyesOpenStreak = 0;
       return;
     }
     const closed = face?.eyesClosed;
-    if (closed !== undefined && closed >= eyesClosedMin) {
+    if (closed === undefined) return; // No face (head down on the desk): keep the current state.
+    const closedMin = Math.max(eyesClosedMinFloor, this.eyesBaseline + eyesClosedMargin);
+    const openMax = Math.max(eyesOpenMaxFloor, this.eyesBaseline + eyesOpenMargin);
+    if (closed >= closedMin) {
       this.eyesClosedSince ??= at;
       this.eyesOpenStreak = 0;
-      if (!this.asleep && at - this.eyesClosedSince >= this.asleepAfterMs && quietMs >= asleepQuietMs) {
-        this.asleep = true;
-      }
-    } else if (closed !== undefined && closed <= eyesOpenMax) {
+      const shutFor = at - this.eyesClosedSince;
+      if (!this.eyesShut && shutFor >= this.eyesShutAfterMs && quietMs >= eyesShutQuietMs) this.eyesShut = true;
+      if (!this.asleep && shutFor >= this.asleepAfterMs && quietMs >= asleepQuietMs) this.asleep = true;
+    } else if (closed <= openMax) {
+      // Learn what "open" looks like for this face and camera.
+      this.eyesBaseline = this.eyesBaseline * 0.95 + closed * 0.05;
       this.eyesClosedSince = null;
       this.eyesOpenStreak += 1;
+      if (this.eyesShut) this.eyesShut = false;
       if (this.asleep && this.eyesOpenStreak >= wakeSamples) this.asleep = false;
     }
-    // No face (head down on the desk) or half-closed eyes: keep the current state.
+    // Half-closed: keep the current state.
   }
 
   private updatePhone(sample: PresenceSample, face: FaceObservation | null, quietMs: number): void {
@@ -307,8 +336,9 @@ export class PresenceTracker {
       this.recentPhone = [];
       return;
     }
-    const phoneInView = sample.objects?.some(object => object.label === phoneLabel && object.score >= phoneScoreMin);
-    // When the object detector was skipped, eyes alone decide for this sample.
+    // Judge phone time only on samples where the object detector ran, so the window spans real time evenly.
+    if (sample.objects === null) return;
+    const phoneInView = sample.objects.some(object => object.label === phoneLabel && object.score >= phoneScoreMin);
     const evidence = Boolean(phoneInView || (face?.lookingDown ?? 0) >= lookingDownMin);
     this.recentPhone.push(evidence);
     if (this.recentPhone.length > phoneWindow) this.recentPhone.shift();

@@ -78,6 +78,14 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
   frozen or failed frames are skipped instead of counting as "nobody here", and errors show in Settings.
 - Settings shows a live "Camera sees: …" diagnostics line.
 
+## 7. Real-webcam fixes on the M4 Mac
+
+- The new webcam rejected the requested video settings (WebKit "Invalid constraint"): the camera request now
+  falls back to looser settings, then any video.
+- Eyes closed for 3 s (no typing) = nobody watching → the bears procrastinate; eyes open → 3 s later they get
+  caught. Eye thresholds adapt to the owner's normal open-eye score (a high webcam reads open eyes as ~0.36).
+- Sampling twice a second (face every time; hands and objects every other time).
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;
