@@ -69,8 +69,21 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
     { kind: 'drinking', label: 'cup' });
   // Skipped object detection leaves the history alone.
   assert.equal(tracker.push({ at: 4_500, faces: [face], objects: null }).activity, null);
-  assert.deepEqual(tracker.push({ at: 5_000, faces: [face], objects: [cupAtMouth] }).activity,
-    { kind: 'drinking', label: 'cup' });
+  // The same sip goes on: reported once, not on every frame.
+  for (let at = 5_000; at <= 12_000; at += 1_000) {
+    assert.equal(tracker.push({ at, faces: [face], objects: [cupAtMouth] }).activity, null, `same sip at ${at}`);
+  }
+  // Cup down for 3 samples, then a new sip: reported again.
+  for (const at of [13_000, 14_000, 15_000]) tracker.push({ at, faces: [face], objects: [cupOnDesk] });
+  tracker.push({ at: 16_000, faces: [face], objects: [cupAtMouth] });
+  assert.deepEqual(tracker.push({ at: 17_000, faces: [face], objects: [cupAtMouth] }).activity,
+    { kind: 'drinking', label: 'cup' }, 'second sip');
+  // Holding the cup at chin / chest height between sips is not at the mouth.
+  const cupAtChest = { label: 'cup', score: 0.8, box: { x: 0.45, y: 0.62, w: 0.12, h: 0.16 } };
+  for (const at of [18_000, 19_000, 20_000]) tracker.push({ at, faces: [face], objects: [cupAtChest] });
+  for (let at = 21_000; at <= 30_000; at += 1_000) {
+    assert.equal(tracker.push({ at, faces: [face], objects: [cupAtChest] }).activity, null, `cup at chest ${at}`);
+  }
 }
 
 // Eating, and the person-box head fallback when no face was seen recently.
@@ -320,7 +333,31 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
     const update = step([open], i % 2 ? null : [], i % 2 ? null : [handDown]);
     assert.equal(update.asleep || update.eyesShut, false, `after drinking at ${at}`);
   }
-  assert.ok(kinds.length > 0 && kinds.every(kind => kind === 'drinking'), `only drinking, got ${kinds}`);
+  assert.deepEqual(kinds, ['drinking', 'drinking'], 'two sips → exactly two drinks');
+}
+
+// Smiles: held for two samples to count, two calm samples to end; not while sipping or chewing.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const smiling = { ...face, eyesClosed: 0.2, smile: 0.8 };
+  const calm = { ...face, eyesClosed: 0.2, smile: 0.1 };
+  let update = tracker.push({ at: 500, faces: [smiling], objects: null });
+  assert.equal(update.smiling, false, 'one frame is not a smile yet');
+  update = tracker.push({ at: 1_000, faces: [smiling], objects: null });
+  assert.deepEqual([update.smiling, update.smilingChanged], [true, true]);
+  update = tracker.push({ at: 1_500, faces: [{ ...calm, smile: 0.4 }], objects: null });
+  assert.equal(update.smiling, true, 'fading a little keeps it');
+  tracker.push({ at: 2_000, faces: [calm], objects: null });
+  update = tracker.push({ at: 2_500, faces: [calm], objects: null });
+  assert.deepEqual([update.smiling, update.smilingChanged], [false, true]);
+  // Sipping (cup at the mouth) can look like a smile: ignored.
+  const sipper = new PresenceTracker();
+  sipper.reset(0);
+  for (let at = 500; at <= 5_000; at += 500) {
+    update = sipper.push({ at, faces: [smiling], objects: at % 1_000 === 0 ? [cupAtMouth] : null });
+    assert.equal(update.smiling, false, `sipping at ${at}`);
+  }
 }
 
 console.log('camera presence checks passed');

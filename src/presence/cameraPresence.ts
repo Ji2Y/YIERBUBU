@@ -21,6 +21,8 @@ export interface CameraPresenceCallbacks {
   onOwnerEyesShut?(shut: boolean): void;
   /** The owner dozed off at the desk (eyes closed for a while, no typing) or woke up again. */
   onOwnerAsleep?(asleep: boolean): void;
+  /** The owner started or stopped smiling. */
+  onOwnerSmiling?(smiling: boolean): void;
   /** The owner is looking at their phone instead of working, or stopped. */
   onOwnerOnPhone?(onPhone: boolean): void;
   onActivity(activity: ActivitySighting): void;
@@ -143,6 +145,7 @@ function faceObservation(landmarks: readonly NormalizedLandmark[], shapes: reado
   };
   const eyesClosed = pair('eyeBlinkLeft', 'eyeBlinkRight');
   const lookingDown = pair('eyeLookDownLeft', 'eyeLookDownRight');
+  const smile = pair('mouthSmileLeft', 'mouthSmileRight');
   const nose = at(1);
   const top = at(10);
   const chin = at(152);
@@ -155,6 +158,7 @@ function faceObservation(landmarks: readonly NormalizedLandmark[], shapes: reado
     ...(mouth ? { mouth } : {}),
     ...(eyesClosed !== undefined ? { eyesClosed } : {}),
     ...(lookingDown !== undefined ? { lookingDown } : {}),
+    ...(smile !== undefined ? { smile } : {}),
     ...(noseDrop !== undefined ? { noseDrop } : {}),
   };
 }
@@ -166,7 +170,7 @@ function summarize(faces: readonly FaceObservation[], hands: readonly HandObserv
   objects: readonly ObjectObservation[], update: PresenceUpdate): string {
   const face = faces[0];
   const parts = [
-    face ? `face ✓ (eyes closed ${face.eyesClosed?.toFixed(2) ?? '?'}, looking down ${face.lookingDown?.toFixed(2) ?? '?'})` : 'face ✗',
+    face ? `face ✓ (eyes closed ${face.eyesClosed?.toFixed(2) ?? '?'}, looking down ${face.lookingDown?.toFixed(2) ?? '?'}, smile ${face.smile?.toFixed(2) ?? '?'})` : 'face ✗',
     `hands ${hands.length}`,
     objects.length ? objects.map(object => `${object.label} ${object.score.toFixed(2)}`).join(', ') : 'no objects',
     update.present ? 'present' : 'away',
@@ -174,6 +178,7 @@ function summarize(faces: readonly FaceObservation[], hands: readonly HandObserv
   if (update.asleep) parts.push('asleep');
   else if (update.eyesShut) parts.push('eyes shut');
   if (update.onPhone) parts.push('on phone');
+  if (update.smiling) parts.push('smiling');
   if (update.activity) parts.push(update.activity.kind);
   return parts.join(' · ');
 }
@@ -289,6 +294,7 @@ export class CameraPresence {
   private emit(update: PresenceUpdate): void {
     if (update.changed) this.callbacks.onPresence(update.present);
     if (update.eyesShutChanged) this.callbacks.onOwnerEyesShut?.(update.eyesShut);
+    if (update.smilingChanged) this.callbacks.onOwnerSmiling?.(update.smiling);
     if (update.asleepChanged) this.callbacks.onOwnerAsleep?.(update.asleep);
     if (update.onPhoneChanged) this.callbacks.onOwnerOnPhone?.(update.onPhone);
     if (update.activity) this.callbacks.onActivity(update.activity);

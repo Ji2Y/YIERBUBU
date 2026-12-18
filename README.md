@@ -175,12 +175,13 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | **Pick up your phone** (phone in view or eyes down, no typing for 5 s) | Sneak a look at their phone too, and put it away when you do |
 | **Leave the desk** (no face or person for ~12 s) | Slack off right away; after ~3 min away they nap |
 | **Come back while they slack** | Keep slacking for 3 s, then realise they are being watched — sweat drop, back to work (start typing and they are caught at once) |
+| **Smile at them** (about 1 s) | Smile back with "^ ^" eyes for as long as you keep smiling (with eye tracking: only when you look at them) |
 | **Stare at them for 3 s** (eye tracking, after calibration) | Slacking? Caught at once — sweat drop, back to work. Working? They look back at you and smile |
 | **Don't look at them for 2 minutes** (eye tracking) | Boss is not watching: they slack off even while you type, until you stare them back to work |
 | **Close your eyes, or cover them with your hand** (3 s, not typing) | Nobody is watching — they start procrastinating right away. Open your eyes and 3 s later they notice: sweat drop, back to work |
 | **Doze off at the desk** (eyes closed ~10 s and no typing for 30 s) | Fall asleep too |
 | **Come back / wake up / type while they nap** | Keep sleeping — keyboard and mouse won't wake them. **Pat or pinch the pet** (any click on it) to wake them. This applies to every nap while the feature is on |
-| **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. At least one full loop, repeated while you keep going |
+| **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. One full loop per sip |
 | **Eat** (food at your mouth, or your hand going to your mouth again and again) | Eat too: bowl / fork / spoon → cup noodles, anything else → drumstick |
 
 **Timing:** Settings → Camera Presence → **Timing** sets how quickly they react: slack off after you stop working (default 60 s), after you have not looked at them (120 s), after your eyes are closed (3 s), and how long until they notice you are back (3 s).

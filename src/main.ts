@@ -659,6 +659,9 @@ async function startBearScene(
   // Boss mode: not looked at for bossIdleMs, so the bears slack off even while the owner types.
   let unwatchedSlacking = false;
   let greetStartedAt: number | null = null;
+  // The owner smiles (at the bears): they smile back for as long as the owner keeps smiling.
+  let ownerSmiling = false;
+  let smileBack = false;
   let lastGreetAt = -Infinity;
   let petGeometry: { pet: ScreenRect; monitors: ScreenRect[] } | null = null;
   let geometryRequestedAt = -Infinity;
@@ -1634,6 +1637,7 @@ async function startBearScene(
     if (ownerEyesShut) return 'Slacking off while your eyes are closed.';
     if (unwatchedSlacking) return 'Slacking off: you have not looked at them for a while. Stare at them to catch them.';
     if (ownerOnPhone && activeIdle?.kind === 'phone') return 'On the phone, just like you.';
+    if (smileBack) return 'Smiling back at you.';
     return undefined;
   }
 
@@ -1887,6 +1891,27 @@ async function startBearScene(
     publishPresence();
   }
 
+  /** The owner smiles: the bears smile back (only if they are looking at the pet, once eye tracking is set up). */
+  function handleOwnerSmiling(smiling: boolean): void {
+    ownerSmiling = smiling;
+    const now = performance.now();
+    if (smiling) {
+      const atThePet = !gazeModel.ready || now - lastLookedAt <= 1_500;
+      if (atThePet && !napLocked && !activeIdle && !idleExit && !characterSwitch && !restReminder
+        && entranceStartedAt === null && exitStartedAt === null && !isHidden()) {
+        smileBack = true;
+        if (greetStartedAt === null) greetStartedAt = now;
+        scheduleMotion();
+      }
+    } else if (smileBack) {
+      smileBack = false;
+      // Relax: fade out over the last part of the greeting.
+      if (greetStartedAt !== null) greetStartedAt = now - (greetMs - 350);
+      scheduleMotion();
+    }
+    publishPresence();
+  }
+
   function checkBossMode(now: number): void {
     if (!gazeModel.ready || !cameraEnabled || unwatchedSlacking || ownerAway || ownerEyesShut || napLocked
       || isHidden() || exitStartedAt !== null || isManualInteractionActive() || calibration) return;
@@ -1901,6 +1926,8 @@ async function startBearScene(
   function greetAmount(now: number): number | undefined {
     if (greetStartedAt === null) return undefined;
     const elapsed = now - greetStartedAt;
+    // Smiling back at a smiling owner: hold the smile until they stop.
+    if (smileBack && !activeIdle && !idleExit) return Math.min(1, elapsed / 250);
     if (elapsed >= greetMs || activeIdle || idleExit) {
       greetStartedAt = null;
       return undefined;
@@ -2028,6 +2055,8 @@ async function startBearScene(
       ownerEyesShut = false;
       unwatchedSlacking = false;
       gazeOnPet = false;
+      ownerSmiling = false;
+      smileBack = false;
       cameraDiagnostics = '';
       handleOwnerBack();
       cancelNoticing();
@@ -2044,6 +2073,7 @@ async function startBearScene(
       onActivity: handleOwnerSnack,
       onOwnerAsleep: handleOwnerAsleep,
       onOwnerEyesShut: handleOwnerEyesShut,
+      onOwnerSmiling: handleOwnerSmiling,
       onOwnerOnPhone: handleOwnerOnPhone,
       onGaze: handleGaze,
       onDiagnostics: (summary) => {
@@ -3303,6 +3333,7 @@ async function startBearScene(
         phone: (on = true) => handleOwnerOnPhone(on),
         eyes: (shut = true) => handleOwnerEyesShut(shut),
         stare: () => handleStare(),
+        smile: (on = true) => handleOwnerSmiling(on),
         boss: () => {
           // Pretend nobody looked at the bears for bossIdleMs (works without a calibrated tracker).
           unwatchedSlacking = true;

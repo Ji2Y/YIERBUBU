@@ -102,6 +102,16 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
 - Settings → Camera Presence → Timing: idle before slacking (60 s), not looked at (120 s), eyes closed (3 s),
   notice delay (3 s). Stored in the Rust settings file (`cameraTiming`, validated ranges), applied live.
 
+## 10. Drinking fixes and smiling back
+
+- Drinking no longer adds up to "asleep" or "eyes shut": closed eyes must be seen without interruption, eyes are
+  not judged while something is at the mouth (and 8 s after), no dozing off within 20 s of a snack; more sips right
+  after a recognised drink stay drinking instead of "eating".
+- One full loop per sip: a sip is reported once when it starts; a new one needs the mouth clear for ~3 s. The
+  "at the mouth" area is tighter below the mouth, so a cup held at chest height between sips does not count.
+- Smile at the bears (mouth-smile blendshapes, held ~1 s) and they smile back with "^ ^" eyes while you smile;
+  with eye tracking calibrated, only when you look at them.
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;
