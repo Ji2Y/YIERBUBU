@@ -891,8 +891,8 @@ async function startBearScene(
 
   function startIdle(kind: IdleKind, now: number, manual = false): void {
     activeIdle = manual ? { kind, startedAt: now, manual: true } : { kind, startedAt: now };
-    // Only naps the camera caused (owner away or asleep) are locked; an ordinary idle nap wakes on input.
-    napLocked = kind === 'sleep' && cameraEnabled && (ownerAway || ownerAsleep);
+    // With the camera feature on, every nap only ends with a click (pat / pinch) on the pet.
+    napLocked = kind === 'sleep' && cameraEnabled;
     if (cameraEnabled) publishPresence();
     if ((kind === 'fishing' || kind === 'phone') && restPreferences.enabled && restPreferences.condition === 'noFishing') {
       restartRestTimer(now);

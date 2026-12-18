@@ -66,7 +66,8 @@ camera's opinion overrode input (a false "away" made typing ignored), and lookin
 as closed eyes, so the owner was judged "asleep" and the pet went into its locked nap.
 
 - Keyboard & mouse input now always means "here and awake" (tracker `noteInput`); the pet keeps copying.
-- Locked naps only when the camera caused them (owner away or dozed off); ordinary idle naps wake on input.
+- Every nap is locked while the camera feature is on (first Mac test: moving the mouse woke a sleeping Bubu,
+  which should not happen); only a click on the pet wakes it.
 - Dozing off needs ~10 s of closed eyes and 30 s without input.
 - Procrastinate like the owner: on the phone (phone in view or eyes down, no input 5 s) → phone; present
   and idle ~1 min → slack off. Typing during the 3 s "noticing" grace catches the pet at once.
