@@ -1394,11 +1394,9 @@ pub fn move_pet_window(window: WebviewWindow, x: f64, y: f64) -> Result<(), Stri
 /// Settings asks the pet window to run the webcam gaze calibration.
 #[tauri::command]
 pub fn request_gaze_calibration(app: AppHandle) -> Result<(), String> {
-    app.emit_to(
-        tauri::EventTarget::webview_window("main"),
-        "pet-gaze-calibrate",
-        (),
-    )
+    // The pet listens with getCurrentWindow().listen(), i.e. as a Window target:
+    // an event sent to EventTarget::webview_window would never reach it.
+    app.emit_to(tauri::EventTarget::window("main"), "pet-gaze-calibrate", ())
     .map_err(|error| error.to_string())
 }
 

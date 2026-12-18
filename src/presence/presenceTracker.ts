@@ -124,6 +124,9 @@ const eyesClosedMargin = 0.22;
 const eyesOpenMargin = 0.1;
 const eyesBaselineStart = 0.2;
 const eyesShutQuietMs = 3_000;
+// A hand over the eyes counts as closed eyes (for "nobody watching", not for dozing off).
+// Hands are only tracked every other sample, so a sighting holds for a moment.
+const eyesCoveredHoldMs = 1_200;
 const wakeSamples = 2;
 // Looking down at the keys reads as "eyes closed": only count sleep with no input for this long.
 const asleepQuietMs = 30_000;
@@ -193,6 +196,7 @@ export class PresenceTracker {
   private readonly eyesShutAfterMs: number;
   eyesShut = false;
   private eyesBaseline = eyesBaselineStart;
+  private eyesCoveredAt = -Infinity;
   private lastSeenAt: number | null = null;
   private lastInputAt = -Infinity;
   private seenStreak = 0;
@@ -267,7 +271,9 @@ export class PresenceTracker {
     }
 
     const quietMs = sample.at - this.lastInputAt;
-    this.updateSleep(sample.at, face, quietMs);
+    if (this.handsOverEyes(sample, face)) this.eyesCoveredAt = sample.at;
+    const covered = sample.at - this.eyesCoveredAt <= eyesCoveredHoldMs;
+    this.updateSleep(sample.at, face, quietMs, covered);
     this.updatePhone(sample, face, quietMs);
 
     let activity: ActivitySighting | null = null;
@@ -301,12 +307,29 @@ export class PresenceTracker {
     };
   }
 
-  private updateSleep(at: number, face: FaceObservation | null, quietMs: number): void {
+  /** A hand over the upper half of the (current or last seen) face. */
+  private handsOverEyes(sample: PresenceSample, face: FaceObservation | null): boolean {
+    if (!sample.hands?.length) return false;
+    const known = face ?? (this.lastFace && sample.at - this.lastFace.at <= faceMemoryMs ? this.lastFace.face : null);
+    if (!known) return false;
+    const { box } = known;
+    const eyes = { x: box.x - box.w * 0.1, y: box.y + box.h * 0.15, w: box.w * 1.2, h: box.h * 0.4 };
+    return sample.hands.some(hand => hand.points.filter(point => contains(eyes, point)).length >= 2);
+  }
+
+  private updateSleep(at: number, face: FaceObservation | null, quietMs: number, covered = false): void {
     if (!this.present) {
       this.asleep = false;
       this.eyesShut = false;
       this.eyesClosedSince = null;
       this.eyesOpenStreak = 0;
+      return;
+    }
+    if (covered) {
+      // Eyes hidden behind a hand: as good as closed for "nobody is watching".
+      this.eyesClosedSince ??= at;
+      this.eyesOpenStreak = 0;
+      if (!this.eyesShut && at - this.eyesClosedSince >= this.eyesShutAfterMs && quietMs >= eyesShutQuietMs) this.eyesShut = true;
       return;
     }
     const closed = face?.eyesClosed;

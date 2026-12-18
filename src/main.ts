@@ -642,6 +642,9 @@ async function startBearScene(
   let calibration: { step: number; total: number; collecting: boolean; target: ScreenPoint | null;
     samples: { features: GazeFeatures; target: ScreenPoint }[] } | null = null;
   let gazeMessage: string | undefined;
+  // Dragging the pet means looking at it: once it settles in its new spot, that spot is a sample too.
+  let lastPetPointerAt = -Infinity;
+  let dragSampleDueAt: number | null = null;
   let cameraEnabled = false;
   let cameraPresence: CameraPresence | null = null;
   let cameraStatus: { status: CameraStatus; detail?: string } = { status: 'off' };
@@ -1600,7 +1603,14 @@ async function startBearScene(
     if (!tauri) return null;
     geometryRequestedAt = performance.now();
     try {
+      const before = petGeometry?.pet;
       petGeometry = await tauri.core.invoke<{ pet: ScreenRect; monitors: ScreenRect[] }>('pet_screen_geometry');
+      const after = petGeometry.pet;
+      const now = performance.now();
+      if (before && !calibration && Math.hypot(after.x - before.x, after.y - before.y) > 40
+        && now - lastPetPointerAt < 15_000) {
+        dragSampleDueAt = now + 700;
+      }
     } catch (error) {
       console.error('Failed to read the pet window position', error);
     }
@@ -1623,6 +1633,14 @@ async function startBearScene(
       return;
     }
     if (now - geometryRequestedAt > 1_000) void refreshGeometry();
+    if (dragSampleDueAt !== null && now >= dragSampleDueAt && features) {
+      const center = petCenter();
+      if (center) {
+        gazeModel.addClick(features, center);
+        saveGazeModel();
+      }
+      dragSampleDueAt = null;
+    }
     const point = features ? gazeModel.predict(features) : null;
     const rect = petGeometry?.pet;
     const looking = Boolean(point && rect && isLookingAt(point, rect, gazeModel.error));
@@ -2572,6 +2590,7 @@ async function startBearScene(
       saveGazeModel();
     }
     lastLookedAt = performance.now();
+    lastPetPointerAt = performance.now();
     if ((napLocked || ownerAway || noticing || unwatchedSlacking) && inputEnabled && !isHidden()) {
       wakeByTouch();
       return;

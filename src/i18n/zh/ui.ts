@@ -49,6 +49,8 @@ export const ui: Record<string, string> = {
   'Camera sees: {summary}': '摄像头看到：{summary}',
   'Eye tracking': '眼动追踪',
   'Calibrate': '校准',
+  'Starting calibration…': '正在开始校准…',
+  'The pet did not start calibrating. Make sure it is shown and the camera is watching, then try again.': '桌宠没有开始校准。请确认桌宠正在显示、摄像头已开始工作，然后再试一次。',
   'Turn on the camera to use eye tracking.': '打开摄像头后才能使用眼动追踪。',
   'Calibrating: look at the pet wherever it hops ({step}/{total})…': '校准中：桌宠跳到哪里就看哪里（{step}/{total}）…',
   'Calibrated ({targets} spots, about ±{error} px). Stare at the pet for 3 s to get its attention.': '已校准（{targets} 个位置，误差约 ±{error} 像素）。盯着桌宠 3 秒就能引起它的注意。',

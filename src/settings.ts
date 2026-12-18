@@ -745,10 +745,25 @@ function describeGaze(snapshot: ReturnType<typeof readCameraStatus>): { text: st
   return { text: t('Not calibrated yet: click Calibrate, then look at the pet wherever it hops (about 20 s).'), error: false };
 }
 
+let gazeRequestTimer: number | undefined;
+
 gazeCalibrateAction.addEventListener('click', () => {
   gazeCalibrateAction.disabled = true;
+  gazeStatusLine.textContent = t('Starting calibration…');
+  delete gazeStatusLine.dataset.tone;
+  // If the pet never reports progress, say so instead of silently doing nothing.
+  window.clearTimeout(gazeRequestTimer);
+  gazeRequestTimer = window.setTimeout(() => {
+    if (readCameraStatus()?.gaze?.calibrating) return;
+    gazeStatusLine.textContent = t('The pet did not start calibrating. Make sure it is shown and the camera is watching, then try again.');
+    gazeStatusLine.dataset.tone = 'error';
+    gazeCalibrateAction.disabled = false;
+  }, 6_000);
   void tauri?.core.invoke('request_gaze_calibration').catch((error: unknown) => {
     console.error(error);
+    window.clearTimeout(gazeRequestTimer);
+    gazeStatusLine.textContent = t('The pet did not start calibrating. Make sure it is shown and the camera is watching, then try again.');
+    gazeStatusLine.dataset.tone = 'error';
     gazeCalibrateAction.disabled = false;
   });
 });

@@ -258,4 +258,30 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   }
 }
 
+// A hand over the eyes counts as closed eyes, even when the face then disappears.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const open = { ...face, eyesClosed: 0.1 };
+  for (let at = 500; at <= 3_000; at += 500) tracker.push({ at, faces: [open], objects: [], hands: [] });
+  // face box 0.35..0.65 × 0.2..0.55: eyes are around y 0.3
+  const handOverEyes = { points: [{ x: 0.42, y: 0.3 }, { x: 0.5, y: 0.31 }, { x: 0.58, y: 0.29 }] };
+  let update;
+  for (let at = 3_500; at <= 7_000; at += 500) {
+    const full = at % 1_000 === 0;
+    update = tracker.push({ at, faces: at < 5_000 ? [open] : [], objects: full ? [person] : null, hands: full ? [handOverEyes] : null });
+  }
+  assert.equal(update.eyesShut, true, 'hand over the eyes for 3 s');
+  assert.equal(update.asleep, false, 'covering the eyes is not sleeping');
+  assert.equal(update.present, true, 'still at the desk');
+  for (let at = 7_500; at <= 9_000; at += 500) update = tracker.push({ at, faces: [open], objects: null, hands: null });
+  assert.equal(update.eyesShut, false, 'hand down, eyes open again');
+  // A hand at the mouth (eating) is not over the eyes.
+  const eater = new PresenceTracker();
+  eater.reset(0);
+  const handAtMouth = { points: [{ x: 0.5, y: 0.47 }, { x: 0.52, y: 0.5 }] };
+  for (let at = 500; at <= 8_000; at += 500) update = eater.push({ at, faces: [open], objects: [], hands: [handAtMouth] });
+  assert.equal(update.eyesShut, false);
+}
+
 console.log('camera presence checks passed');
