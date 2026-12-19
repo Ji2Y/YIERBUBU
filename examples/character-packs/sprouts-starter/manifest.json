@@ -1,0 +1,82 @@
+{
+  "apiVersion": 1,
+  "id": "example.sprouts",
+  "name": "Sprout Duo",
+  "version": "1.0.0",
+  "author": "YIERBUBU Examples",
+  "members": [
+    {
+      "id": "leaf",
+      "name": "Leaf",
+      "model": "characters/a.json",
+      "actions": [
+        {
+          "id": "tug",
+          "label": "Tug ear",
+          "triggers": [{ "type": "pointer", "area": "tip", "gesture": "drag" }],
+          "behavior": {
+            "bindings": [
+              { "input": "drag.dy", "range": [-40, 0], "target": "ear.scaleY", "values": [1.35, 1] },
+              { "input": "drag.dx", "range": [-30, 30], "target": "ear.rotationDeg", "values": [-18, 18] }
+            ],
+            "release": { "durationMs": 240, "easing": "spring" }
+          }
+        },
+        {
+          "id": "sway",
+          "label": "Wag tail",
+          "triggers": [{ "type": "idle", "afterMs": 60000, "priority": 1, "loop": true }],
+          "behavior": {
+            "target": "tail.rotationDeg",
+            "keyframes": [[0, 0], [600, 15], [1200, 0]],
+            "loop": true
+          }
+        },
+        {
+          "id": "flick",
+          "label": "Twitch ears",
+          "triggers": [{ "type": "random", "intervalMs": 15000, "chance": 0.2, "weight": 1, "cooldownMs": 45000 }],
+          "behavior": {
+            "target": "ear.rotationDeg",
+            "keyframes": [[0, 0], [80, -12], [160, 0]]
+          }
+        },
+        {
+          "id": "nod",
+          "label": "Nod",
+          "triggers": [{ "type": "menu", "label": "Nod" }],
+          "behavior": {
+            "target": "head.y",
+            "keyframes": [[0, 0], [180, 10], [360, 0], [540, 8], [720, 0]]
+          }
+        }
+      ]
+    },
+    {
+      "id": "bud",
+      "name": "Bud",
+      "model": "characters/b.json",
+      "actions": [
+        {
+          "id": "bloom",
+          "label": "Shake bud",
+          "triggers": [{ "type": "menu", "label": "Shake bud" }],
+          "behavior": {
+            "target": "crest.rotationDeg",
+            "keyframes": [[0, 0], [200, -14], [450, 14], [700, 0]]
+          }
+        }
+      ]
+    }
+  ],
+  "handoffs": [
+    {
+      "from": "leaf",
+      "to": "bud",
+      "behavior": {
+        "target": "head.y",
+        "keyframes": [[0, 0], [240, -18], [520, 36]]
+      }
+    }
+  ]
+}

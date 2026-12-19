@@ -1,86 +1,86 @@
-# YIERBUBU 三平台发版与自动更新操作指南
+# YIERBUBU Three-Platform Release and Auto-Update Guide
 
-本文档面向开发者与 AI Agent，记录 YIERBUBU（Windows / macOS / Ubuntu）从版本号升级、三端构建签名到 GitHub + GitCode 双源发布的完整标准流程。
+This document is for developers and AI agents. It records the complete standard process for YIERBUBU (Windows / macOS / Ubuntu), from bumping the version and building and signing on all three platforms to publishing to both GitHub and GitCode.
 
 ---
 
-## 1. 双源更新架构与文件分布
+## 1. Dual-Source Update Architecture and File Layout
 
-客户端默认 **GitCode 优先，失败自动回退 GitHub**（清单拉取与安装包下载均支持自动回退）：
+By default the client **tries GitCode first and automatically falls back to GitHub on failure** (both manifest fetching and installer downloads support automatic fallback):
 
-- **GitCode 清单入口（方式 1 · 仓库固定 raw 地址）**：
+- **GitCode manifest entry (option 1 · fixed raw URL in the repo)**:
   `https://raw.gitcode.com/RedIce007/YIERBUBU/raw/main/updater/latest-gitcode.json`
-- **GitHub 清单入口（Release latest 固定地址）**：
+- **GitHub manifest entry (fixed Release latest URL)**:
   `https://github.com/RedIce007/YIERBUBU/releases/latest/download/latest.json`
 
-### 各平台每次发版需要上传的文件一览
+### Files to Upload for Each Release
 
-| 目标位置 | 必须上传的文件 | 说明 |
+| Destination | Files to upload | Notes |
 | --- | --- | --- |
-| **GitHub Release (`vX.Y.Z`)** | `*-setup.exe`<br>`*_universal.dmg`（供手动安装）<br>`*_universal.app.tar.gz`（供 macOS 自动更新）<br>`*_amd64.deb`<br>**`latest.json`** | `*.sig` 和 `SHA256SUMS-*.txt` 可保留归档，客户端实际只读 `latest.json` 中的 `signature` 字段。 |
-| **GitCode Release (`vX.Y.Z`)** | `*-setup.exe`<br>`*_universal.app.tar.gz`<br>`*_amd64.deb`<br>（可选：`*_universal.dmg` 供手动下载） | **不需要上传 `*.sig`、`latest.json` 或校验文件**。安装包必须上传，否则 `latest-gitcode.json` 里的下载直链会 404（虽会自动回退 GitHub，但失去国内加速意义）。 |
-| **GitCode 仓库 `main` 分支** | **`updater/latest-gitcode.json`** | 由脚本 `--sync-repo` 自动写入，推送到 `main` 即生效。 |
+| **GitHub Release (`vX.Y.Z`)** | `*-setup.exe`<br>`*_universal.dmg` (for manual install)<br>`*_universal.app.tar.gz` (for macOS auto-update)<br>`*_amd64.deb`<br>**`latest.json`** | `*.sig` and `SHA256SUMS-*.txt` can be kept for archival; the client only reads the `signature` field in `latest.json`. |
+| **GitCode Release (`vX.Y.Z`)** | `*-setup.exe`<br>`*_universal.app.tar.gz`<br>`*_amd64.deb`<br>(optional: `*_universal.dmg` for manual download) | **No need to upload `*.sig`, `latest.json`, or checksum files**. The installers must be uploaded, otherwise the direct download links in `latest-gitcode.json` will 404 (the client will still fall back to GitHub, but the point of faster access in China is lost). |
+| **GitCode repo `main` branch** | **`updater/latest-gitcode.json`** | Written automatically by the script's `--sync-repo`; takes effect once pushed to `main`. |
 
 ---
 
-## 2. 一次性密钥初始化（整个项目只需做一次）
+## 2. One-Time Key Setup (Only Once per Project)
 
-Tauri 自动更新使用免费的 **minisign** 密钥对校验安装包完整性（与 Apple / Windows 付费证书无关）。
+Tauri auto-update uses a free **minisign** key pair to verify installer integrity (unrelated to paid Apple / Windows certificates).
 
-### 2.1 生成密钥对（任意一台本机执行一次）
+### 2.1 Generate the Key Pair (Run Once on Any Machine)
 
-Windows PowerShell：
+Windows PowerShell:
 
 ```powershell
 npx tauri signer generate -w "$env:USERPROFILE\.tauri\yierbubu.key"
 ```
 
-macOS / Linux：
+macOS / Linux:
 
 ```bash
 npx tauri signer generate -w "$HOME/.tauri/yierbubu.key"
 ```
 
-- 按提示设置密码（可直接回车留空，或设置密码并妥善记录）。
-- 生成两个文件：
-  - `yierbubu.key`：**私钥**，请本地加密/离线备份，**绝对不要提交到 git 仓库**。
-  - `yierbubu.key.pub`：**公钥**。
+- Set a password when prompted (press Enter to leave it empty, or set one and keep a careful record).
+- Two files are generated:
+  - `yierbubu.key`: the **private key**. Keep an encrypted or offline backup, and **never commit it to the git repository**.
+  - `yierbubu.key.pub`: the **public key**.
 
-### 2.2 写入公钥到仓库
+### 2.2 Put the Public Key in the Repo
 
-1. 复制 `yierbubu.key.pub` 中的完整公钥字符串；
-2. 填入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`；
-3. 提交并推送。
+1. Copy the full public key string from `yierbubu.key.pub`;
+2. Put it into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`;
+3. Commit and push.
 
-> **重要**：所有将来希望通过应用内自动更新升级到更高版本的安装包，都必须在打包时内置此公钥；公钥为空的构建包无法完成后续版本的签名校验。
+> **Important**: every installer that you want to be able to upgrade to a later version through in-app auto-update must have this public key built in at packaging time. A build with an empty public key cannot verify signatures of later versions.
 
-### 2.3 配置 GitHub Actions Secrets（启用三端云端自动签名）
+### 2.3 Configure GitHub Actions Secrets (Enable Cloud Signing for All Three Platforms)
 
-进入 GitHub 仓库 `Settings → Secrets and variables → Actions → New repository secret`，添加：
+Go to the GitHub repo's `Settings → Secrets and variables → Actions → New repository secret` and add:
 
-- `TAURI_SIGNING_PRIVATE_KEY`：`yierbubu.key` 的完整文本内容；
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：生成密钥时设置的密码（若为空则无需填写）。
+- `TAURI_SIGNING_PRIVATE_KEY`: the full text content of `yierbubu.key`;
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password set when generating the key (not needed if it was left empty).
 
-CI 工作流（`.github/workflows/release.yml` 和 `.github/workflows/linux.yml`）检测到 `TAURI_SIGNING_PRIVATE_KEY` 非空时，会自动追加 `--config src-tauri/tauri.updater.conf.json`，同时输出三端安装包、macOS `.app.tar.gz` 及对应的 `.sig` 文件。
+When the CI workflows (`.github/workflows/release.yml` and `.github/workflows/linux.yml`) detect a non-empty `TAURI_SIGNING_PRIVATE_KEY`, they automatically append `--config src-tauri/tauri.updater.conf.json` and output the installers for all three platforms, the macOS `.app.tar.gz`, and the corresponding `.sig` files.
 
 ---
 
-## 3. 标准发版流程（推荐：GitHub Actions 自动出三端包）
+## 3. Standard Release Process (Recommended: GitHub Actions Builds All Three Platforms)
 
-假设本次要发布版本 **`0.2.0`**（Tag 为 **`v0.2.0`**），按以下 5 步顺序执行：
+Suppose you are releasing version **`0.2.0`** (tag **`v0.2.0`**). Follow these 5 steps in order:
 
-### 步骤 1：同步更新 4 处版本号
+### Step 1: Update the Version in 4 Places
 
-将以下文件中的版本号全部改为 `0.2.0`：
+Change the version to `0.2.0` in all of the following files:
 
 1. `package.json` → `"version": "0.2.0"`
 2. `src-tauri/tauri.conf.json` → `"version": "0.2.0"`
 3. `src-tauri/Cargo.toml` → `version = "0.2.0"`
-4. `src-tauri/Cargo.lock` → 找到 `name = "yierbubu"` 段落，同步更新为 `version = "0.2.0"`（或在有 Cargo 的环境执行一次 `cargo check --manifest-path src-tauri/Cargo.toml` 自动刷新）
+4. `src-tauri/Cargo.lock` → find the `name = "yierbubu"` section and update it to `version = "0.2.0"` (or run `cargo check --manifest-path src-tauri/Cargo.toml` once in an environment with Cargo to refresh it automatically)
 
-> **防踩坑**：Ubuntu CI（`.github/workflows/linux.yml`）使用 `cargo test --locked` 与 `--locked` 构建；如果改了 `Cargo.toml` 但忘记同步 `Cargo.lock`，Linux CI 会直接报错失败。
+> **Pitfall**: Ubuntu CI (`.github/workflows/linux.yml`) uses `cargo test --locked` and `--locked` builds. If you change `Cargo.toml` but forget to sync `Cargo.lock`, the Linux CI fails outright.
 
-### 步骤 2：提交并推送版本号变更 + Tag
+### Step 2: Commit and Push the Version Change + Tag
 
 ```powershell
 git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
@@ -91,47 +91,47 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-### 步骤 3：等待三端 CI 完成并下载产物
+### Step 3: Wait for CI on All Three Platforms and Download the Artifacts
 
-在 GitHub Actions 中确认以下两条流水线全部成功：
+In GitHub Actions, confirm that both of the following pipelines succeed:
 
-- `Release Installers`（产出 Windows NSIS + `.sig`、macOS Universal `.dmg` + `.app.tar.gz` + `.sig`）
-- `Build Ubuntu 22.04+ Package`（产出 Ubuntu 22.04+ `.deb` + `.sig` 并在 22.04 / 24.04 验证）
+- `Release Installers`(produces Windows NSIS + `.sig`, macOS Universal `.dmg` + `.app.tar.gz` + `.sig`)
+- `Build Ubuntu 22.04+ Package`(produces Ubuntu 22.04+ `.deb` + `.sig` and verifies on 22.04 / 24.04)
 
-从 GitHub Release `v0.2.0`（或 Actions Artifacts）下载三端安装包及 `.sig` 到本机同一个文件夹（如 `./release-v0.2.0`，支持嵌套子目录，脚本会自动递归扫描）：
+Download the installers and `.sig` files for all three platforms from GitHub Release `v0.2.0` (or Actions Artifacts) into one local folder (for example `./release-v0.2.0`; nested subdirectories are fine, the script scans recursively):
 
 - `YIERBUBU_0.2.0_x64-setup.exe` + `YIERBUBU_0.2.0_x64-setup.exe.sig`
-- `YIERBUBU_0.2.0_universal.app.tar.gz` + `YIERBUBU_0.2.0_universal.app.tar.gz.sig`（以及 `YIERBUBU_0.2.0_universal.dmg`）
+- `YIERBUBU_0.2.0_universal.app.tar.gz` + `YIERBUBU_0.2.0_universal.app.tar.gz.sig`(and `YIERBUBU_0.2.0_universal.dmg`)
 - `YIERBUBU_0.2.0_amd64.deb` + `YIERBUBU_0.2.0_amd64.deb.sig`
 
-### 步骤 4：一键生成 GitHub 与 GitCode 双源更新清单
+### Step 4: Generate the GitHub and GitCode Update Manifests in One Go
 
-在仓库根目录执行：
+Run from the repo root:
 
 ```powershell
 node scripts/generate-updater-manifests.mjs `
   --dir ./release-v0.2.0 `
   --version 0.2.0 `
-  --notes "写本次版本的更新说明" `
+  --notes "Release notes for this version" `
   --sync-repo
 ```
 
-（若更新说明较长，可用 `--notes-file ./release-notes.txt` 替代 `--notes`。）
+(For longer release notes, use `--notes-file ./release-notes.txt` instead of `--notes`.)
 
-执行后脚本会校验三端产物与 `.sig` 齐全，并自动生成：
+The script then verifies that the artifacts and `.sig` files for all three platforms are present, and automatically generates:
 
-- `./release-v0.2.0/latest.json`（GitHub Release 专用）
-- `./release-v0.2.0/latest-gitcode.json`（GitCode 专用）
-- `updater/latest-gitcode.json`（由 `--sync-repo` 自动同步写入仓库）
+- `./release-v0.2.0/latest.json`(for GitHub Release only)
+- `./release-v0.2.0/latest-gitcode.json`(for GitCode only)
+- `updater/latest-gitcode.json`(written into the repo automatically by `--sync-repo`)
 
-### 步骤 5：上传清单与安装包
+### Step 5: Upload the Manifest and Installers
 
-1. **GitHub**：
-   - 打开 GitHub `v0.2.0` Release 页面，将 `./release-v0.2.0/latest.json` 上传到该 Release 附件并保存发布。
-2. **GitCode**：
-   - 打开 `https://gitcode.com/RedIce007/YIERBUBU`，创建 Tag / Release `v0.2.0`；
-   - 上传安装包附件：`YIERBUBU_0.2.0_x64-setup.exe`、`YIERBUBU_0.2.0_universal.app.tar.gz`、`YIERBUBU_0.2.0_amd64.deb`（建议同时上传 `YIERBUBU_0.2.0_universal.dmg` 供手动下载）。**无需上传 `.sig` 或 `latest.json`**。
-   - 提交并推送更新后的 `updater/latest-gitcode.json` 到 `main` 分支（同步推至 GitCode 与 GitHub）：
+1. **GitHub**:
+   - Open the GitHub `v0.2.0` Release page, upload `./release-v0.2.0/latest.json` as an attachment to that Release, and save/publish.
+2. **GitCode**:
+   - Open `https://gitcode.com/RedIce007/YIERBUBU` and create the Tag / Release `v0.2.0`;
+   - Upload the installer attachments: `YIERBUBU_0.2.0_x64-setup.exe`, `YIERBUBU_0.2.0_universal.app.tar.gz`, `YIERBUBU_0.2.0_amd64.deb` (it is recommended to also upload `YIERBUBU_0.2.0_universal.dmg` for manual download). **There is no need to upload `.sig` or `latest.json`**.
+   - Commit and push the updated `updater/latest-gitcode.json` to the `main` branch (pushed to both GitCode and GitHub):
      ```powershell
      git add updater/latest-gitcode.json
      git commit -m "chore: update updater manifest for v0.2.0"
@@ -140,74 +140,74 @@ node scripts/generate-updater-manifests.mjs `
 
 ---
 
-## 4. 备选：三台电脑本地手动打包命令
+## 4. Alternative: Manual Local Packaging on Three Machines
 
-如果不走 GitHub Actions，需将**同一份** `yierbubu.key` 复制到三台电脑，通过环境变量传入私钥后分别打包，再汇总到同一目录执行第 3 节的步骤 4、5。
+If you do not use GitHub Actions, copy the **same** `yierbubu.key` to all three machines, pass the private key via environment variable, package on each, then gather the results into one directory and run steps 4 and 5 from section 3.
 
-### Windows（NSIS）
+### Windows (NSIS)
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:USERPROFILE\.tauri\yierbubu.key"
-# 若密钥有密码则取消下一行注释：
-# $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "你的密码"
+# If the key has a password, uncomment the next line:
+# $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "your-password"
 npm run tauri:build -- --config src-tauri/tauri.updater.conf.json
 ```
 
-产物位于 `src-tauri/target/release/bundle/nsis/`：`*-setup.exe` 和 `*-setup.exe.sig`。
+Artifacts are in `src-tauri/target/release/bundle/nsis/`: `*-setup.exe` and `*-setup.exe.sig`.
 
-### macOS（Universal `.app.tar.gz` + `.dmg`）
+### macOS (Universal `.app.tar.gz` + `.dmg`)
 
 ```bash
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/yierbubu.key)"
-# export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="你的密码"
+# export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="your-password"
 npm run tauri:build -- --target universal-apple-darwin --bundles app --config src-tauri/tauri.updater.conf.json
 npx tauri bundle --bundles dmg --target universal-apple-darwin
 ```
 
-产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/`：
+Artifacts are in `src-tauri/target/universal-apple-darwin/release/bundle/`:
 - `dmg/*_universal.dmg`
-- `macos/*.app.tar.gz` 和 `macos/*.app.tar.gz.sig`（建议重命名为与 `.dmg` 同前缀，例如 `YIERBUBU_0.2.0_universal.app.tar.gz` 与对应 `.sig`）
+- `macos/*.app.tar.gz` and `macos/*.app.tar.gz.sig` (rename them to share the `.dmg` prefix, for example `YIERBUBU_0.2.0_universal.app.tar.gz` and its `.sig`)
 
-### Ubuntu（建议 22.04 基线，`.deb`）
+### Ubuntu (22.04 Baseline Recommended, `.deb`)
 
 ```bash
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/yierbubu.key)"
-# export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="你的密码"
+# export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="your-password"
 npm run tauri:build -- --bundles deb --config src-tauri/tauri.updater.conf.json -- --locked
 ```
 
-产物位于 `src-tauri/target/release/bundle/deb/`：`*_amd64.deb` 和 `*_amd64.deb.sig`。
+Artifacts are in `src-tauri/target/release/bundle/deb/`: `*_amd64.deb` and `*_amd64.deb.sig`.
 
 ---
 
-## 5. 单平台快速测试自动更新（例如仅用当前 Windows 电脑）
+## 5. Quick Single-Platform Auto-Update Test (e.g. Using Only a Windows Machine)
 
-如果只想先在 Windows 上端到端测试“检查更新 → 弹窗 → 下载进度 → 验签 → 覆盖安装重启”：
+If you only want to test end to end on Windows first ("check for updates → dialog → download progress → signature verification → overwrite install and restart"):
 
-1. 完成第 2 节：生成密钥并把公钥写入 `src-tauri/tauri.conf.json`；
-2. 用当前版本（如 `0.1.0`）打一个 Windows NSIS 安装包并安装到本机（作为旧版本）；
-3. 临时把 4 处版本号改成 `0.1.1`（无需推送或仅发测试 Release），带私钥打出 `0.1.1` 的 `*-setup.exe` 与 `*.sig` 放入 `./test-win`；
-4. 加 `--allow-partial` 只生成 Windows 条目清单：
+1. Complete section 2: generate the key and put the public key in `src-tauri/tauri.conf.json`;
+2. Build a Windows NSIS installer from the current version (e.g. `0.1.0`) and install it locally (as the old version);
+3. Temporarily change the version in the 4 places to `0.1.1` (no need to push, or only publish a test Release), build `0.1.1` with the private key, and put its `*-setup.exe` and `*.sig` in `./test-win`;
+4. Add `--allow-partial` to generate a manifest with only the Windows entry:
    ```powershell
-   node scripts/generate-updater-manifests.mjs --dir ./test-win --version 0.1.1 --notes "自动更新测试" --allow-partial --sync-repo
+   node scripts/generate-updater-manifests.mjs --dir ./test-win --version 0.1.1 --notes "Auto-update test" --allow-partial --sync-repo
    ```
-5. 将测试安装包传至 GitCode Release `v0.1.1`（或同时传 GitHub Release `v0.1.1` + `latest.json`），并把 `updater/latest-gitcode.json` 推到 GitCode `main`；
-6. 启动本机已安装的 `0.1.0`，打开设置页验证：
-   - 手动更新模式下默认无任何网络请求；
-   - 点「检查更新」弹出 2 按钮弹窗（「忽略」「更新」），不含「忽略当前版本」；
-   - 切为「自动更新」生效时立即触发一次检查；
-   - 退出重开时自动检查弹出 3 按钮弹窗（「忽略当前版本」「忽略」「更新」）；
-   - 点「更新」完成下载、验签、覆盖安装与自动重启。
+5. Upload the test installer to GitCode Release `v0.1.1` (or also to GitHub Release `v0.1.1` along with `latest.json`), and push `updater/latest-gitcode.json` to GitCode `main`;
+6. Launch the locally installed `0.1.0` and verify on the Settings page:
+   - In manual update mode there are no network requests by default;
+   - Clicking "Check for Updates" shows a 2-button dialog ("Ignore", "Update"), without "Ignore This Version";
+   - Switching to "Auto Update" triggers a check immediately;
+   - On quit and relaunch, the automatic check shows a 3-button dialog ("Ignore This Version", "Ignore", "Update");
+   - Clicking "Update" completes the download, signature verification, overwrite install, and automatic restart.
 
 ---
 
-## 6. 常见问题速查
+## 6. Troubleshooting Quick Reference
 
-| 现象 | 原因与处理 |
+| Symptom | Cause and fix |
 | --- | --- |
-| 检查更新报「检查更新失败，请检查网络后重试」 | 1) `tauri.conf.json` 中 `plugins.updater.pubkey` 为空或格式错误；2) GitCode 与 GitHub 清单地址均返回 404/超时；查看终端 stderr 日志可定位具体错误。 |
-| 本地 `npm run build` 报 `EPERM` 删除 `dist/YIERBUBU` 失败 | 有进程或文件管理器占用了 `dist/YIERBUBU` 目录；关闭占用或先删除该目录后再执行构建。 |
-| 本地 `npm run tauri:build` 报缺少 `TAURI_SIGNING_PRIVATE_KEY` | 普通开发/未签名构建直接跑 `npm run tauri:build` 即可（不要加 `--config src-tauri/tauri.updater.conf.json`）；只有在生成更新签名包时才传入该配置和私钥环境变量。 |
-| Ubuntu CI 报 `Cargo.lock needs to be updated but --locked was passed` | 修改 `src-tauri/Cargo.toml` 版本号或依赖后未同步更新 `src-tauri/Cargo.lock`。 |
-| macOS 自动更新后全局键鼠同步失效 | 当前 macOS 包使用无付费证书的 ad-hoc 签名，二进制更新后哈希变化，需在「系统设置 → 隐私与安全性 → 输入监控」中取消勾选 YIERBUBU 后重新勾选一次。 |
-| 本机 Windows 缺少全局 `cargo` 命令 | 本仓库曾使用 `study/.native-check-cache/` 内的隔离 Rust 工具链，执行 Cargo 前可临时设置 `CARGO_HOME` 与 `RUSTUP_HOME` 指向该目录。 |
+| Check for updates reports "Update check failed. Please check your network and try again" | 1) `plugins.updater.pubkey` in `tauri.conf.json` is empty or malformed; 2) both the GitCode and GitHub manifest URLs return 404 or time out. Check the terminal stderr log to locate the exact error. |
+| Local `npm run build` fails with `EPERM` deleting `dist/YIERBUBU` | A process or file manager is holding the `dist/YIERBUBU` directory. Close whatever is using it, or delete the directory first, then build again. |
+| Local `npm run tauri:build` complains `TAURI_SIGNING_PRIVATE_KEY` is missing | For normal development or unsigned builds, just run `npm run tauri:build` (do not add `--config src-tauri/tauri.updater.conf.json`). Only pass that config and the private-key environment variable when producing update-signed packages. |
+| Ubuntu CI reports `Cargo.lock needs to be updated but --locked was passed` | The version or dependencies in `src-tauri/Cargo.toml` were changed without updating `src-tauri/Cargo.lock`. |
+| Global keyboard & mouse sync stops working after a macOS auto-update | The current macOS package uses an ad-hoc signature (no paid certificate), so the binary hash changes after an update. In "System Settings → Privacy & Security → Input Monitoring", untick YIERBUBU and tick it again. |
+| Windows machine has no global `cargo` command | This repo once used an isolated Rust toolchain in `study/.native-check-cache/`. Before running Cargo, temporarily set `CARGO_HOME` and `RUSTUP_HOME` to point at that directory. |

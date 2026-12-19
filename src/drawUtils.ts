@@ -1,4 +1,4 @@
-// 场景、待机动作与出场动画共用的插值、缓动和绘图小工具。
+// Interpolation, easing and drawing helpers shared by the scene, idle actions and entrance animation.
 
 export const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 export const mix = (from: number, to: number, weight: number) => from + (to - from) * weight;
@@ -40,6 +40,38 @@ export function plateau(progress: number, inStart: number, inEnd: number, outSta
   return 1 - smoothStep((progress - outStart) / (outEnd - outStart));
 }
 
+// Older WKWebView lacks roundRect. Only append a subpath, keeping the other eye already drawn in the same path.
+export function appendRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, width: number, height: number, radius: number,
+): void {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, radius);
+    return;
+  }
+
+  // In the scene all rects have positive size and equal corner radii; the radius never exceeds half the short side.
+  const r = Math.min(radius, width / 2, height / 2);
+  const right = x + width;
+  const bottom = y + height;
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(right, y, right, bottom, r);
+  ctx.arcTo(right, bottom, x, bottom, r);
+  ctx.arcTo(x, bottom, x, y, r);
+  ctx.arcTo(x, y, right, y, r);
+  ctx.closePath();
+}
+
+// Like oval, the shape can be stroked with ctx.stroke() after filling.
+export function fillRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, width: number, height: number, radius: number,
+): void {
+  ctx.beginPath();
+  appendRoundRect(ctx, x, y, width, height, radius);
+  ctx.fill();
+}
+
 export function oval(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -53,19 +85,20 @@ export function oval(
   ctx.fill();
 }
 
-// 裁掉键盘后沿（略向右下倾斜的透视线）以下的区域。
+// Clip away everything below the keyboard's back edge (a perspective line sloping slightly down-right).
+export const keyboardBackY = (x: number): number => 350 + (x - 328) * 0.047;
+
 export function clipAboveKeyboard(ctx: CanvasRenderingContext2D, extraY = 0): void {
-  const yAt = (x: number) => 350 + (x - 328) * 0.047 + extraY;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(600, 0);
-  ctx.lineTo(600, yAt(600));
-  ctx.lineTo(0, yAt(0));
+  ctx.lineTo(600, keyboardBackY(600) + extraY);
+  ctx.lineTo(0, keyboardBackY(0) + extraY);
   ctx.closePath();
   ctx.clip();
 }
 
-// 喝热茶、喝珍珠奶茶与吃鸡腿共用的圆润胖熊手臂（零尖角、零每帧 Path2D 分配）。
+// Rounded chubby bear arms shared by hot tea, bubble tea and drumstick (no sharp corners, no per-frame Path2D allocation).
 export function drawChubbyBearArm(
   ctx: CanvasRenderingContext2D,
   fur: string,

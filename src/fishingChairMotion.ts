@@ -5,7 +5,7 @@ export const fishingEnterMs = 1_740;
 export const fishingHandoff = 0.79;
 
 export function fishingChairMotion(amount: number): ChairMotion {
-  // 先退到桌沿外露出全身，停一拍之后才动脚。
+  // First roll back past the desk edge to reveal the whole body, pause for a beat, and only then move the feet.
   const push = Math.sin(Math.PI * smoothStep((amount - 0.04) / 0.27));
   const roll = smoothStep((amount - 0.08) / 0.23) * (1 - smoothStep((amount - 0.57) / 0.19));
   const swivel = smoothStep((amount - 0.21) / 0.52);
@@ -20,7 +20,7 @@ export function fishingChairMotion(amount: number): ChairMotion {
   return {
     camera,
     swivel,
-    // 臀部先在坐垫上向靠背侧挪，脚离开坐面后重心再向桌边收回。
+    // The hips first shift toward the backrest on the seat cushion; after the feet leave the seat, the center of gravity pulls back toward the desk edge.
     weightShift: smoothStep((amount - 0.38) / 0.10) * (1 - smoothStep((amount - 0.56) / 0.18)),
     hipsForward: smoothStep((amount - 0.56) / 0.14) * (1 - smoothStep((amount - 0.72) / 0.07)),
     feet: [smoothStep((amount - 0.46) / 0.27), smoothStep((amount - 0.50) / 0.25)],

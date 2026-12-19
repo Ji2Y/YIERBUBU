@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "YIERBUBU",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "local.yierbubu.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist/frontend"
   },
   "app": {
     "withGlobalTauri": true,
@@ -26,7 +26,7 @@
     }, {
       "label": "pet-menu",
       "url": "pet-menu.html",
-      "title": "桌宠快捷菜单",
+      "title": "Pet Menu",
       "create": false,
       "visible": false,
       "focus": false,
@@ -41,7 +41,7 @@
       "skipTaskbar": true
     }, {
       "label": "settings",
-      "title": "一二和布布 · 设置",
+      "title": "Yier & Bubu · Settings",
       "url": "settings.html",
       "create": false,
       "visible": false,
@@ -55,7 +55,7 @@
       "maximizable": false
     }, {
       "label": "update",
-      "title": "一二和布布 · 发现新版本",
+      "title": "Yier & Bubu · Update Available",
       "url": "update.html",
       "create": false,
       "visible": false,
@@ -76,7 +76,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVEOENCNThGNzI2MkJCNTIKUldSU3UySnlqN1dNWFdGbnZuZkVQWUk2L292RmVMYXFTN2RnZHlUYytlNlBIbkNXZFhxSEVwNUkK",
       "endpoints": [
         "https://raw.gitcode.com/RedIce007/YIERBUBU/raw/main/updater/latest-gitcode.json",
         "https://github.com/RedIce007/YIERBUBU/releases/latest/download/latest.json"
@@ -86,7 +86,7 @@
   "bundle": {
     "active": true,
     "publisher": "YIERBUBU",
-    "shortDescription": "一二和布布桌面宠物",
+    "shortDescription": "Yier & Bubu desktop pet",
     "icon": ["icons/icon.png", "icons/icon.ico"]
   }
 }

@@ -1,3 +1,5 @@
+import { resolveAirPodsMaxColor, type AirPodsMaxColor } from './accessories';
+import { drawAirPodsMaxCups, drawAirPodsMaxHeadband } from './airpodsMax';
 import {
   bearToScene, colors, drawBearScene, drawSceneChair, drawWorkstation,
   ink, outlineWidth, smile, type Character, type HeadHitArea, type Workstation,
@@ -42,7 +44,7 @@ const nearEarTilt = 0.35;
 const earFurRadiusX = 13;
 const earFurRadiusY = 13.5;
 
-// 与 bearScene.ts 一致的 9 段闭合头部基准控制点（240×200 角色坐标系）。
+// 9-segment closed head baseline control points consistent with bearScene.ts (240×200 character coordinate system).
 const yierBaseSegments: readonly (readonly number[])[] = [
   [57, 142],
   [47, 137, 44, 125, 49, 111],
@@ -72,7 +74,7 @@ const pinchPalette: Record<Character, { pawRgb: string; mouthFill: string }> = {
   布布: { pawRgb: '255, 254, 253', mouthFill: '#f96f6f' },
 };
 
-// 一二双瓣心形领结（原点贴紧下巴中点）。
+// Yier's double-lobed heart bow tie (origin tight against the chin midpoint).
 const pinchCollarFluff = new Path2D(
   'M -12.5 -1.5 C -14.5 4.0 -14.0 11.2 -10.0 14.8 '
   + 'C -6.6 17.6 -2.2 14.8 -0.8 10.6 '
@@ -81,7 +83,7 @@ const pinchCollarFluff = new Path2D(
   + 'Q 0 -4.2 -12.5 -1.5 Z',
 );
 
-// 构造一二完整颈部丝带 + 双瓣心形领结（与 bearScene.collar 曲线完全一致，经躯干裁切永不露尖、进入揉脸零消失）。
+// Build Yier's full neck ribbon + double-lobed heart bow tie (curve identical to bearScene.collar; clipped by the torso so no tip ever shows, and it never disappears when entering the cheek rub).
 function drawYierCollar(
   ctx: CanvasRenderingContext2D,
   leftNeck: Point,
@@ -91,12 +93,12 @@ function drawYierCollar(
   clipPaths: readonly Path2D[],
 ): void {
   ctx.save();
-  // 仅在躯干与肩臂轮廓内绘制丝带，确保两侧贴着脖颈自然收边，绝不探出空气变成细尖。
+  // Draw the ribbon only within the torso and shoulder/arm outline, so both sides tuck naturally against the neck and never poke out into the air as thin tips.
   const chestClip = new Path2D();
   for (const path of clipPaths) chestClip.addPath(path);
   ctx.clip(chestClip);
 
-  // 1. 紧贴下巴底缘并自然垂过锁骨的黑色领口丝带（静息时与 bearScene.collar 的 Q(83,153)/(102,156)/(126,156)/Q(154,154) 精确重合）
+  // 1. Black collar ribbon hugging the chin's lower edge and draping naturally past the collarbone (at rest it coincides exactly with bearScene.collar's Q(83,153)/(102,156)/(126,156)/Q(154,154))
   const lx = leftNeck.x - 4;
   const ly = leftNeck.y - 3;
   const rx = rightNeck.x + 11;
@@ -114,14 +116,14 @@ function drawYierCollar(
   ctx.fillStyle = ink;
   ctx.fill();
 
-  // 2. 居中的圆润双瓣心形领结（锚定下巴中点随动）
+  // 2. Centered round double-lobed heart bow tie (anchored to the chin midpoint and follows it)
   ctx.translate(midNeck.x, midNeck.y + 1.5);
   ctx.rotate(chinAngle * 0.65);
   ctx.fill(pinchCollarFluff);
   ctx.restore();
 }
 
-// 肉乎乎的胖熊前臂 + 上下双圆指捏口（模块级预建，热路径零分配）。
+// Plump chubby-bear forearm + two round fingers (top and bottom) pinching (prebuilt at module level, zero allocation on the hot path).
 const pinchPawOutline = new Path2D(
   'M -58 -21.5 C -40 -19.5 -20 -16.2 -5.5 -13.0 '
   + 'C 2.8 -11.2 4.4 -4.0 -2.0 -1.2 Q -4.4 0 -2.0 1.2 '
@@ -159,7 +161,7 @@ function splitCubic(p0: Point, c1: Point, c2: Point, p3: Point, t: number) {
 function makeBubuRightEarClip(x: number, y: number, angle: number, scale: number): Path2D {
   const clip = new Path2D();
   clip.rect(-100, -80, 440, 360);
-  // 半径比马蹄描边中心线略小 0.8px：既彻底裁净耳底内部可能露出的头顶黑线，又与马蹄外描边紧密咬合零缺口。
+  // Radius 0.8px smaller than the horseshoe stroke's center line: cleanly clips away any top-of-head black line that might show inside the ear base, while meshing tightly with the horseshoe's outer stroke with no gap.
   clip.ellipse(x, y, 13.7 * scale, 14.2 * scale, angle, 0, Math.PI * 2);
   return clip;
 }
@@ -175,8 +177,8 @@ function drawBubuRightEar(
   const reveal = smoothStep(clamp(turnLeft, 0, 1));
   const rx = 14.5 * scale;
   const ry = 15.0 * scale;
-  // 严格还原原版 WebP 布布右耳：前景马蹄形开放外轮廓 + 平底 D 形深色内耳。
-  // 即使在轻捏/右推挤等小幅度下，双端微钩也自然衔接并略过头顶交点，配合耳孔裁切杜绝耳底残留黑线。
+  // Faithfully reproduce the original WebP Bubu right ear: open horseshoe outer outline in the foreground + flat-bottomed D-shaped dark inner ear.
+  // Even under small motions such as a light pinch or a push to the right, the slightly hooked ends still join naturally and slightly overshoot the top-of-head intersection; together with the ear-hole clip this prevents any residual black line at the ear base.
   const topHook = mix(0.34, 0.44, reveal);
   const botHook = mix(0.36, 0.52, reveal);
   const startAngle = Math.PI - topHook;
@@ -186,7 +188,7 @@ function drawBubuRightEar(
   ctx.translate(x, y);
   ctx.rotate(angle);
 
-  // 1. 耳内浅棕毛色填充（内缘向头内轻拱，与头部毛色完全融为一体）
+  // 1. Light-brown fur fill inside the ear (inner edge arches slightly into the head, blending completely with the head fur color)
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, startAngle, endAngle, false);
   ctx.quadraticCurveTo(0, ry * 0.68, -rx * Math.cos(topHook), ry * Math.sin(topHook));
@@ -194,7 +196,7 @@ function drawBubuRightEar(
   ctx.fillStyle = colors.布布.fur;
   ctx.fill();
 
-  // 2. 开放式马蹄外轮廓描边（两端圆帽随转头自然探过头顶边界线）
+  // 2. Open horseshoe outer outline stroke (round caps at both ends naturally extend past the top-of-head boundary line as the head turns)
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, startAngle, endAngle, false);
   ctx.strokeStyle = ink;
@@ -202,7 +204,7 @@ function drawBubuRightEar(
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // 3. 平底圆角 D 形深色内耳（外弧与马蹄轮廓同心，底边保持平直并随耳根越过头界）
+  // 3. Flat-bottomed, round-cornered D-shaped dark inner ear (outer arc concentric with the horseshoe outline, flat bottom edge that follows the ear root past the head boundary)
   const irx = 9.3 * scale;
   const iry = 9.7 * scale;
   const baseY = mix(2.2, 3.0, reveal) * scale;
@@ -224,10 +226,10 @@ function drawBubuRightEar(
   ctx.restore();
 }
 
-// 双层高斯软体变形场：
-// - 左脸颊核心层（46%，(44, 132)，σx=36, σy=22）：驱动左脸颊大幅外凸并刻出上颊 S 型凹弧；
-// - 全头广域跟随层（52%，σ=250，+0.08 基础项）：带动右眼、右腮红与右脸外边缘按原版比例牵拉；
-// - 颈根区域柔和收敛竖向位移，确保躯干稳坐转椅。
+// Two-layer Gaussian soft-body deformation field:
+// - Left-cheek core layer (46%, (44, 132), σx=36, σy=22): drives a large outward bulge of the left cheek and carves an S-shaped concave arc in the upper cheek;
+// - Whole-head wide-area follow layer (52%, σ=250, +0.08 base term): pulls the right eye, right blush and right outer cheek edge in the same proportions as the original;
+// - The neck-root area softly converges its vertical displacement, ensuring the torso sits steadily on the swivel chair.
 function createHeadWarp(pullX: number, pullY: number, amount: number): HeadWarp {
   const outPull = Math.max(0, -pullX);
   const inPush = Math.max(0, pullX);
@@ -284,13 +286,13 @@ function createHeadWarp(pullX: number, pullY: number, amount: number): HeadWarp 
   return { point, pullY, outPull, downPull, pullMag, stretchRatio, liftRatio, pushRatio };
 }
 
-// 构造经过「左颊主导 + 全头连带」软体变形的 100% 闭合无缺口头部轮廓。
-// 布布进入捏脸后按 easeAmount 将右脸轮廓平滑插值到一二的圆滑侧脸（同 bearScene.bubuHeadWhileRubbing），消除右侧外凸腮角。
+// Build a 100% closed head outline with no gaps, deformed by "left-cheek dominant + whole-head follow" soft-body deformation.
+// Once Bubu enters the cheek pinch, the right face outline is smoothly interpolated by easeAmount to Yier's round side face (same as bearScene.bubuHeadWhileRubbing), eliminating the bulging right cheek corner.
 function buildDeformedHead(character: Character, warp: HeadWarp, amount: number): DeformedHead {
   const isBubu = character === '布布';
   const base = isBubu
     ? bubuBaseSegments.map((seg, idx) => {
-      // 保留左颊与下巴平滑衔接，随 amount 将右侧轮廓 [5..7] 插值成一二的顺滑圆弧（零外凸）
+      // Keep the left cheek and chin joining smoothly; as amount increases, interpolate the right outline [5..7] into Yier's smooth arc (zero bulge)
       if (idx < 5 || idx > 7 || amount <= 0) return seg;
       const target = yierBaseSegments[idx];
       const w = clamp(amount);
@@ -311,7 +313,7 @@ function buildDeformedHead(character: Character, warp: HeadWarp, amount: number)
   const wtip = warp.point(restTip.x, restTip.y);
   const wp3 = warp.point(p3.x, p3.y);
 
-  // 保证被手爪捏住的脸颊顶点 tip 保持饱满圆润的麻薯弧度（自动垂直于拉伸方向、绝不挤出尖角）。
+  // Keep the pinched cheek vertex tip a full, round mochi-like arc (automatically perpendicular to the stretch direction, never squeezing out a sharp corner).
   const rawL2 = warp.point(l2.x, l2.y);
   const rawR1 = warp.point(r1.x, r1.y);
   const tanX = rawR1.x - rawL2.x;
@@ -326,7 +328,7 @@ function buildDeformedHead(character: Character, warp: HeadWarp, amount: number)
   const wr1: Point = { x: wtip.x + uTx * hR, y: wtip.y + uTy * hR };
   const wr2 = warp.point(r2.x, r2.y);
 
-  // 上颊太阳穴段 [2] 的首控制点略微内收，与大幅外凸的左脸颊衔接出原版标志性的柔和 S 型内凹！
+  // The first control point of the upper-cheek temple segment [2] pulls in slightly, joining the large outward-bulging left cheek into the original's signature soft S-shaped concave curve!
   const s2 = base[2];
   const s2c1Raw = warp.point(s2[0], s2[1]);
   const s2c2 = warp.point(s2[2], s2[3]);
@@ -372,7 +374,7 @@ function buildDeformedHead(character: Character, warp: HeadWarp, amount: number)
   };
 }
 
-// 静息坐姿躯干 + 左垂臂（下缘与键盘/转椅 100% 锚定不跑偏，左右肩顶自动向上藏入变形后的下巴内侧）。
+// Resting-pose torso + left hanging arm (lower edge 100% anchored to the keyboard/swivel chair with no drift; both shoulder tops tuck automatically up inside the deformed chin).
 function buildSeatedBody(
   leftChin: DOMPoint,
   midChin: DOMPoint,
@@ -440,8 +442,8 @@ function drawBubuLeftEar(ctx: CanvasRenderingContext2D, x: number, y: number, ti
   oval(ctx, x, y + 1 * scale, 9.5 * scale, 10 * scale, tilt);
 }
 
-// 1:1 对齐原版 WebP 嘴巴实测形态：上唇微平/微凹、下腹更圆润饱满的微笑小船豆瓣（两端圆角无尖角），
-// 锚定在恒定相对右眼的偏移位置 mouthPos 上（确保右眼与嘴巴的间距严格恒定！）。
+// 1:1 aligned to the measured mouth shape of the original WebP: slightly flat/concave upper lip, rounder and fuller lower belly, a smiling little boat-shaped bean (both ends rounded, no sharp corners),
+// anchored at the mouthPos offset held constant relative to the right eye (ensuring the right eye-to-mouth distance is strictly constant!).
 function drawPinchMouth(
   ctx: CanvasRenderingContext2D,
   character: Character,
@@ -518,7 +520,7 @@ function drawPinchMouth(
   ctx.restore();
 }
 
-// 捏脸胖熊爪：紧扣大幅外凸的左脸颊顶点 tip，双指圆润嵌入麻薯脸颊外沿，腕部平滑淡出。
+// Cheek-pinching chubby-bear paw: hugs the vertex tip of the strongly bulging left cheek, two round fingers sink into the mochi cheek's outer edge, and the wrist fades out smoothly.
 function drawPinchingPaw(
   ctx: CanvasRenderingContext2D,
   character: Character,
@@ -566,6 +568,8 @@ export function drawCheekPinchFrame(
   workstation: Workstation,
   character: Character,
   pinch: CheekPinchMotion,
+  wearingHeadphones = false,
+  headphoneColor?: AirPodsMaxColor | null,
 ): HeadHitArea {
   const { x, y, amount, returning } = pinch;
   const hitArea: HeadHitArea = {
@@ -575,13 +579,16 @@ export function drawCheekPinchFrame(
   };
 
   if (amount <= 0.001) {
-    return drawBearScene(ctx, null, null, workstation, character, 'left', zeroRub, null);
+    return drawBearScene(
+      ctx, null, null, workstation, character, 'left', zeroRub, null,
+      undefined, 1, null, false, undefined, undefined, false, wearingHeadphones, headphoneColor,
+    );
   }
 
   const p = clamp(amount);
   const easeAmount = returning ? 1 - easeOutBack(1 - p, 1.25) : easeOutCubic(p);
 
-  // 左脸颊为主的大幅软弹拉程（左拉可达 49 单位突出饱满脸颊，上提 31、下拽 22、右挤 12）。
+  // Soft, springy pull dominated by the left cheek (the left pull reaches up to 49 units of full cheek protrusion, with 31 up, 22 down, 12 right squeeze).
   const rawBx = x * 0.5;
   const rawBy = y * 0.5;
   const pullX = (rawBx < 0 ? -49 * Math.tanh(-rawBx / 36) : 12 * Math.tanh(rawBx / 24)) * easeAmount;
@@ -589,14 +596,14 @@ export function drawCheekPinchFrame(
 
   const warp = createHeadWarp(pullX, pullY, easeAmount);
 
-  // 1. 转椅与躯干稳稳锚定在原坐姿（仅微幅承重晃动，绝不拽跑身体！）
+  // 1. The swivel chair and torso stay firmly anchored in the original sitting pose (only slight weight-bearing sway, never dragging the body away!)
   const torsoDx = clamp(pullX * 0.045, -1.8, 1.2);
   const torsoDy = clamp(pullY * 0.02, -0.8, 1.0);
   drawSceneChair(ctx, character, {
     camera: new DOMMatrix().translate(torsoDx * 1.4, torsoDy * 1.2),
   });
 
-  // 2. 头部围绕头心 (116, 108) 微倾：不再抵消右眼、右腮红与右脸外边缘的向左牵拉位移！
+  // 2. The head tilts slightly around the head center (116, 108): no longer cancels the leftward pull displacement of the right eye, right blush and right outer cheek edge!
   const headRot = clamp(
     (0.045 + 0.055 * warp.stretchRatio + 0.085 * warp.liftRatio - 0.065 * clamp(warp.downPull / 20, 0, 1))
       * easeAmount * (1 - warp.pushRatio * 1.15),
@@ -616,7 +623,7 @@ export function drawCheekPinchFrame(
   const rightChinInBody = headLocalMatrix.transformPoint(new DOMPoint(rightChinPt.x, rightChinPt.y));
   const seated = buildSeatedBody(leftChinInBody, midChinInBody, rightChinInBody);
 
-  // 3. 坐姿躯干 + 静息垂臂 + 一二完整颈部黑丝带与双瓣领结（经躯干裁切、位于键盘之后，零消失也绝不露尖）
+  // 3. Sitting torso + resting hanging arm + Yier's full black neck ribbon and double-lobed bow tie (clipped by the torso, behind the keyboard, never disappearing and never showing a tip)
   const bodyMatrix = bearToScene.translate(torsoDx, torsoDy);
   ctx.save();
   ctx.transform(bodyMatrix.a, bodyMatrix.b, bodyMatrix.c, bodyMatrix.d, bodyMatrix.e, bodyMatrix.f);
@@ -641,10 +648,10 @@ export function drawCheekPinchFrame(
   }
   ctx.restore();
 
-  // 4. 键盘与鼠标
+  // 4. Keyboard and mouse
   drawWorkstation(ctx, workstation, character);
 
-  // 5. 全头绘制（左颊主导大形变 + 其余部分自然连带 + 精确匹配原版左眼与圆头胶囊豆瓣嘴）
+  // 5. Draw the whole head (large deformation dominated by the left cheek + the rest follows naturally + exactly matches the original's left eye and round capsule-bean mouth)
   ctx.save();
   ctx.transform(bodyMatrix.a, bodyMatrix.b, bodyMatrix.c, bodyMatrix.d, bodyMatrix.e, bodyMatrix.f);
   ctx.transform(
@@ -657,9 +664,9 @@ export function drawCheekPinchFrame(
   ctx.strokeStyle = ink;
 
   const isBubu = character === '布布';
-  // 严格对齐原版 WebP 实测的头部左转微透视：
-  // 一二左耳宽基本不变仅略向额后缩藏（外露高度约 -2.5~3.5px），右耳约 +13%（实测 37.8 vs 待机 33.2）；
-  // 布布左耳约 -7% 微缩藏，右耳约 +10%（实测内耳 20.7×21.6 vs 待机 19×20）。
+  // Strictly aligned to the slight left-turn head perspective measured from the original WebP:
+  // Yier's left ear width is basically unchanged but tucks slightly back behind the forehead (exposed height about -2.5~3.5px), the right ear about +13% (measured 37.8 vs idle 33.2);
+  // Bubu's left ear about -7% slightly tucked, the right ear about +10% (measured inner ear 20.7×21.6 vs idle 19×20).
   const turnLeft = clamp(
     (0.28 + 0.72 * clamp(warp.stretchRatio * 0.85 + warp.liftRatio * 0.55, 0, 1)) * easeAmount
       - 0.45 * warp.pushRatio * easeAmount,
@@ -687,6 +694,24 @@ export function drawCheekPinchFrame(
   const earSkewRot = clamp(-warp.outPull * 0.004 + pullY * 0.0025, -0.18, 0.14);
   const leftEarTilt = -0.32 + earSkewRot;
 
+  const hpL = warp.point(67, 41);
+  const hpR = warp.point(173, 40);
+  const hpMidX = (hpL.x + hpR.x) * 0.5;
+  const hpMidY = (hpL.y + hpR.y) * 0.5;
+  const hpAng = Math.atan2(hpR.y - hpL.y, hpR.x - hpL.x) - Math.atan2(-1, 106);
+  const hpScale = clamp(Math.hypot(hpR.x - hpL.x, hpR.y - hpL.y) / 106, 0.94, 1.07);
+  const drawPinchHp = (fn: () => void) => {
+    ctx.save();
+    ctx.translate(hpMidX, hpMidY);
+    ctx.rotate(hpAng);
+    ctx.scale(hpScale, hpScale);
+    ctx.translate(-120, -40.5);
+    fn();
+    ctx.restore();
+  };
+
+  const resolvedHpColor = wearingHeadphones ? resolveAirPodsMaxColor(character, headphoneColor) : null;
+  if (resolvedHpColor) drawPinchHp(() => drawAirPodsMaxHeadband(ctx, resolvedHpColor));
   if (isBubu) {
     drawBubuLeftEar(ctx, leftEarPt.x, leftEarPt.y, leftEarTilt, leftEarScale);
   } else {
@@ -697,7 +722,7 @@ export function drawCheekPinchFrame(
   ctx.fillStyle = colors[character].fur;
   ctx.fill(head.outline);
 
-  // 先确定受牵拉后的右眼锚点，再以恒定间距锚定右腮红与嘴巴（与原版实测完全一致：右眼–嘴巴与右眼–右腮红间距恒定！）。
+  // First determine the right-eye anchor after being pulled, then anchor the right blush and mouth at a constant distance (exactly as measured in the original: the right eye-to-mouth and right eye-to-right-blush distances are constant!).
   const gazeX = -5.2 * easeAmount + clamp(pullX * 0.06, -3.2, 2.8);
   const gazeY = 1.6 * easeAmount + clamp(pullY * 0.07, -2.5, 2.5);
   const horizPull = warp.stretchRatio * (1 - 0.35 * warp.liftRatio);
@@ -714,7 +739,7 @@ export function drawCheekPinchFrame(
     y: lEyeBase.y - 1.4 * warp.liftRatio + 0.9 * downSoften,
   };
 
-  // 右侧面部单元微倾角：右腮红与嘴巴绕右眼刚性随转，严格保持与右眼的恒定距离！
+  // Tilt of the right facial units: the right blush and mouth rotate rigidly around the right eye, strictly keeping a constant distance to the right eye!
   const rightClusterTilt = clamp(
     (0.08 + 0.07 * horizPull + 0.14 * warp.liftRatio - 0.12 * downSoften) * easeAmount * (1 - warp.pushRatio),
     -0.14,
@@ -727,11 +752,11 @@ export function drawCheekPinchFrame(
     y: rEye.y + ox * sinC + oy * cosC,
   });
 
-  // 静息基准偏移：rEye=(137.5,109.5) -> rBlush=(155.5,130.5) => (+18.0, +21.0)；mouth=(111,113.5) => (-26.5, +4.0)
+  // Resting baseline offsets: rEye=(137.5,109.5) -> rBlush=(155.5,130.5) => (+18.0, +21.0); mouth=(111,113.5) => (-26.5, +4.0)
   const rBlush = fromRightEye(18.0, 21.0);
   const mouthPos = fromRightEye(-26.5, 4.2 + 0.8 * easeAmount);
 
-  // 在画面坐标系中约束左眼始终高于嘴巴至少 4.5 单位，防止大幅下拽时倒置。
+  // In screen coordinates keep the left eye always at least 4.5 units above the mouth, to prevent inversion under a large downward pull.
   const toHeadLocal = headLocalMatrix.inverse();
   const lEyeWorld = headLocalMatrix.transformPoint(new DOMPoint(lEye.x, lEye.y));
   const mouthWorld = headLocalMatrix.transformPoint(new DOMPoint(mouthPos.x, mouthPos.y));
@@ -742,7 +767,7 @@ export function drawCheekPinchFrame(
     lEye.y = clampedLocal.y;
   }
 
-  // 双腮红：左腮红随左脸颊滑出，右腮红按恒定偏移紧跟右眼。
+  // Two blushes: the left blush slides out with the left cheek, the right blush follows the right eye at a constant offset.
   ctx.save();
   ctx.clip(head.outline);
   ctx.fillStyle = colors[character].blush;
@@ -753,7 +778,7 @@ export function drawCheekPinchFrame(
   oval(ctx, rBlush.x, rBlush.y, 14.7, 14.6);
   ctx.restore();
 
-  // 头部描边与前景右耳
+  // Head outline stroke and foreground right ear
   if (isBubu) {
     const bubuRightEarAngle = 0.72 + earSkewRot * 0.5;
     ctx.save();
@@ -774,7 +799,7 @@ export function drawCheekPinchFrame(
     oval(ctx, rightEarPt.x, rightEarPt.y, 16.6 * rightEarScale, 16.1 * rightEarScale, nearEarTilt + earSkewRot * 0.5);
   }
 
-  // 双眼：左眼精准匹配原版横向拉扁/高提上扬；右眼大幅跟移且保持圆润（与原版实测 ratio≈0.97 一致）！
+  // Eyes: the left eye precisely matches the original's horizontal flattening / high upward lift; the right eye follows with a large shift while staying round (consistent with the original's measured ratio≈0.97)!
   const lEyeRx = mix(6.9, 6.9 + 1.60 * horizPull + 0.30 * warp.liftRatio - 0.35 * warp.pushRatio, easeAmount);
   const lEyeRy = mix(
     7.2,
@@ -792,6 +817,7 @@ export function drawCheekPinchFrame(
 
   drawPinchMouth(ctx, character, warp, easeAmount, headRot, mouthPos);
 
+  if (resolvedHpColor) drawPinchHp(() => drawAirPodsMaxCups(ctx, resolvedHpColor));
   drawPinchingPaw(ctx, character, head.tip, p, warp, returning);
   ctx.restore();
 

@@ -1,4 +1,4 @@
-import { clamp, mix, smoothStep } from './drawUtils';
+import { clamp, fillRoundRect, mix, smoothStep } from './drawUtils';
 import { defaultKeyboardLayout, keyboardDepthAngle, type KeyboardLayout } from './keyboard';
 
 export interface MousePosition {
@@ -47,14 +47,14 @@ const body = new Path2D(`
   C 12 30 20 23 20 9 L 20 -6 C 20 -20 15 -30 0 -30 Z
 `);
 const buttons = new Path2D('M -19 -5 Q 0 -8 19 -5 M 0 -30 V -24 M 0 -12 V -7');
-// 按键区域与分界曲线精确对齐，在鼠标主体裁剪内绘制按下高亮。
+// Key regions align exactly with the dividing curves; draw the pressed highlight inside the mouse body clip.
 const leftButtonRegion = new Path2D('M -22 -32 L 0 -32 L 0 -6.5 Q -9.5 -6.5 -19 -5 L -22 -5 Z');
 const rightButtonRegion = new Path2D('M 0 -32 L 22 -32 L 22 -5 L 19 -5 Q 9.5 -6.5 0 -6.5 Z');
 
 const restGripLocal: Record<'normal' | 'reversed', Readonly<MousePosition>> = {
-  // 正常移动时手落在鼠标下半部分靠近中间的掌托区域；反向时同步落在掌托一侧，不再压到前端按键。
-  normal: { x: 5.5, y: 5.5 },
-  reversed: { x: -3.5, y: 6.0 },
+  // The palm rests on the edge nearest the body, leaving the front buttons and wheel clear.
+  normal: { x: 10, y: -4 },
+  reversed: { x: -8, y: 16 },
 };
 
 const buttonVisualLocal: Record<MouseButton, Readonly<MousePosition>> = {
@@ -183,7 +183,7 @@ export function drawMouse(
   ctx.strokeStyle = ink;
   ctx.lineWidth = 2.8;
 
-  // 鼠标反向后，底壳仍向画面下方偏移。
+  // With reversed keyboard & mouse, the bottom shell still shifts toward the bottom of the frame.
   const sideOffset = devicesFacePet ? -3 : 3;
   ctx.translate(0, sideOffset);
   ctx.fillStyle = pink ? '#dc8ea4' : '#a5c9c8';
@@ -214,14 +214,11 @@ export function drawMouse(
   ctx.lineWidth = 1.6;
   ctx.stroke(buttons);
   const wheelPress = clamp(pressed.middle, 0, 1);
-  ctx.save();
   ctx.translate(0, -18);
   const wheelScale = mix(1, 0.9, wheelPress);
   ctx.scale(wheelScale, wheelScale);
-  ctx.beginPath();
-  ctx.roundRect(-3, -6, 6, 12, 3);
   ctx.fillStyle = '#fffdf6';
-  ctx.fill();
+  fillRoundRect(ctx, -3, -6, 6, 12, 3);
   if (wheelPress > 0.01) {
     ctx.save();
     ctx.globalAlpha *= wheelPress;
@@ -230,7 +227,6 @@ export function drawMouse(
     ctx.restore();
   }
   ctx.stroke();
-  ctx.restore();
   ctx.restore();
 }
 
@@ -249,7 +245,7 @@ export function drawMouseClickEffects(
   const palette = pink ? clickEffectStyles.pink : clickEffectStyles.teal;
   const badgeInk = pink ? '#58342c' : '#48241c';
 
-  // 先画所有波纹和星芒，再画浮起标签，确保文字清晰不被遮挡。
+  // Draw all ripples and sparkles first, then the floating label, so the text stays clear and unobstructed.
   for (const effect of effects) {
     const age = Math.max(0, now - effect.startedAt);
     const rippleDuration = 340;
@@ -285,7 +281,7 @@ export function drawMouseClickEffects(
     ctx.arc(0, 0, mix(3, 13.5, ease), 0, Math.PI * 2);
     ctx.stroke();
 
-    // 四向小星芒
+    // Four small sparkles
     ctx.globalAlpha = 0.92 * (1 - t);
     ctx.strokeStyle = style.spark;
     ctx.lineWidth = mix(2.1, 0.8, ease);
@@ -325,8 +321,9 @@ export function drawMouseClickEffects(
     const drift = effect.driftX * (1 - (1 - t) ** 2);
     const badgeWidth = 36;
     const badgeHeight = 18;
-    const badgeX = clamp(effect.x + drift, badgeWidth / 2 + 6, sceneWidth - badgeWidth / 2 - 6);
-    const badgeY = Math.max(badgeHeight / 2 + 6, effect.y - 12 - rise);
+    // Move the hint outside the mouse so the palm tip and key ripples stay visible while clicking.
+    const badgeX = clamp(effect.x + drift - 38, badgeWidth / 2 + 8, sceneWidth - badgeWidth / 2 - 6);
+    const badgeY = Math.max(badgeHeight / 2 + 6, effect.y - 57 - rise);
 
     ctx.save();
     ctx.translate(badgeX, badgeY);
@@ -339,23 +336,19 @@ export function drawMouseClickEffects(
     const radius = 6;
     const lip = 2.4;
 
-    ctx.beginPath();
-    ctx.roundRect(left, top + lip, badgeWidth, badgeHeight, radius);
     ctx.save();
     ctx.shadowColor = style.ring;
     ctx.shadowBlur = 6;
     ctx.shadowOffsetY = 1;
     ctx.fillStyle = style.side;
-    ctx.fill();
+    fillRoundRect(ctx, left, top + lip, badgeWidth, badgeHeight, radius);
     ctx.restore();
     ctx.strokeStyle = badgeInk;
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.roundRect(left, top, badgeWidth, badgeHeight, radius);
     ctx.fillStyle = style.fill;
-    ctx.fill();
+    fillRoundRect(ctx, left, top, badgeWidth, badgeHeight, radius);
     ctx.lineWidth = 1.8;
     ctx.stroke();
 

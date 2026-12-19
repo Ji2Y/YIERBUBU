@@ -2,7 +2,7 @@ import type { Character } from './bearScene';
 import { clamp } from './drawUtils';
 import { fishingChairMotion, fishingEnterMs } from './fishingChairMotion';
 
-// 沿用摸鱼推椅的首段，在抬脚前接上伸懒腰。
+// Reuse the first segment of the slacking-off chair push, then attach the stretch before lifting the feet.
 const retreatAmount = 0.31;
 const retreatMs = Math.ceil(fishingEnterMs * retreatAmount);
 const settleMs = 100;
@@ -60,7 +60,7 @@ export function stretchPoseAt(character: Character, elapsedMs: number): StretchP
 
 export function stretchExitPoseAt(from: StretchPose, elapsedMs: number): StretchPose | null {
   const { artwork } = from;
-  // 输入打断时从当前坐姿折返，并让椅子在收爪期间开始滑回。
+  // When interrupted by input, fold back from the current sitting pose, and let the chair start sliding back while the paws retract.
   const delay = artwork && !artwork.returning ? 60 : 0;
   const chairMs = Math.max(0, from.chairMs - Math.max(0, elapsedMs - delay));
   if (artwork) {

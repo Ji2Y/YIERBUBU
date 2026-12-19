@@ -3,7 +3,7 @@ import { clamp, mix, oval, smoothStep } from './drawUtils';
 type ScratchFrame = readonly [tipX: number, tipY: number]
   | readonly [tipX: number, tipY: number, markX: number, markY: number];
 
-// 左右翻转后的参考帧坐标。最后一段低头看爪，原片在这里停留稍久。
+// Reference frame coordinates after left-right flipping. In the last segment the head lowers to look at the paw; the original footage lingers here a bit longer.
 const scratchFrames: readonly ScratchFrame[] = [
   [107.5, 139, 101.7, 134.3], [108.5, 137, 105.1, 131.4], [109, 140, 108, 133.6],
   [109.5, 141, 104.4, 137], [106, 143, 98.6, 140.5], [106, 141, 100, 137.1],
@@ -192,7 +192,7 @@ export function drawNosePickPaw(ctx: CanvasRenderingContext2D, pose: NosePickPos
   }
 
   const lowered = 1 - lift;
-  // 整只短爪贴着胸口内侧上划。轻轻晃动时，指尖的位移大于前臂根部。
+  // The whole short paw slides up along the inner side of the chest. While swaying gently, the fingertip moves farther than the forearm root.
   ctx.save();
   ctx.translate(111 + (14 + 8 * lift) * lowered, 118 + 56 * lowered);
   ctx.rotate(-0.22 * lowered);
@@ -213,7 +213,7 @@ export function drawNosePickPaw(ctx: CanvasRenderingContext2D, pose: NosePickPos
   ctx.stroke(paw);
 
   if (nostril > 0) {
-    // 鼻孔压在指尖最高处，中段叠住描边，两端略微伸出。
+    // The nostril presses on the highest point of the fingertip, the middle segment overlaps the outline, and both ends stick out slightly.
     ctx.translate(111.96 + 0.972 * tipX, 115.86 + 0.972 * tipY);
     ctx.scale(nostril, nostril);
     ctx.lineWidth = 1.95;

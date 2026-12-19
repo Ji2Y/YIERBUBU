@@ -108,7 +108,7 @@ function buildHeadOutline(s: CheekRubFrameSpec, includeChin: boolean, armLift: n
     );
     p.closePath();
   } else {
-    // 布布开放下巴：抬臂揉脸时延伸进双圆柱手臂内部无缝闭合；双臂收回键盘后时收口在肩侧
+    // Bubu's open chin: when raising the arms to rub the face it extends inside the two cylindrical arms and closes seamlessly; when the arms retract behind the keyboard it closes at the shoulder side
     const reachIn = smoothStep((armLift - 0.35) / 0.45);
     if (reachIn > 0.01) {
       const rEndX = mix(s.rChinX, s.rCapX, reachIn);
@@ -213,7 +213,7 @@ function drawMouth(ctx: CanvasRenderingContext2D, character: Character, s: Cheek
 
   if (s.mouthOpen > 0.06) {
     const open = clamp(s.mouthOpen);
-    // 上窄下宽的小梨形/铃铛状软萌张口
+    // Small pear/bell-shaped soft, cute open mouth, narrow on top and wide at the bottom
     const topRx = mix(4.2, 4.9, open);
     const botRx = mix(5.2, 9.2, open);
     const depth = mix(4.2, 16.0, open);
@@ -251,7 +251,7 @@ function drawMouth(ctx: CanvasRenderingContext2D, character: Character, s: Cheek
 function drawYierCollar(ctx: CanvasRenderingContext2D, s: CheekRubFrameSpec, armLift: number): void {
   const cx = s.chinMidX + 1.5;
   const lift = clamp(armLift);
-  // 中间宽、两边收尖的月牙丝带，与日常 bearScene 领结呼应
+  // Crescent-shaped ribbon, wide in the middle and pointed at both ends, echoing the everyday bearScene bow tie
   const midBandH = mix(7.2, 8.6, lift);
   const sideBandH = mix(0.2, 3.0, lift);
   const lX = Math.min(s.lChinX - 6, s.lTorsoX - 6);
@@ -462,10 +462,10 @@ function drawCheekRubArtwork240(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 1. 双耳（在头后）
+  // 1. Both ears (behind the head)
   drawEars(ctx, character, s);
 
-  // 入/退场期间双爪垂直滑落距离（armLift=0 藏在键盘后，armLift=1 贴脸揉动）
+  // Vertical slide distance of both paws during entrance/exit (armLift=0 hidden behind the keyboard, armLift=1 pressed against the face rubbing)
   const dropY = (1 - clamp(armLift)) * 66;
   const pawTiltScale = smoothStep((armLift - 0.15) / 0.85);
   const leftPaw = buildCylinderPaw(
@@ -475,13 +475,13 @@ function drawCheekRubArtwork240(
     s.rTorsoX, s.rCapX, s.rCapY + dropY, s.rCapR, s.rArmTilt * pawTiltScale, s.rInnerLen, false,
   );
 
-  // 2. 躯干底层：低抬臂期间由外层 drawExactIdleTorso 原地托底，高抬臂切换至双圆柱手臂统一剪影
+  // 2. Torso base layer: while the arms are low, the outer drawExactIdleTorso supports it in place; with high arms it switches to the unified silhouette of the two cylindrical arms
   if (armLift >= pawTorsoSwitchLift) {
     ctx.fillStyle = pal.fur;
     ctx.fill(buildChestCorePath(leftPaw, rightPaw, s));
   }
 
-  // 3. 一二颈带与双瓣领结（按当前有效躯干裁切，杜绝手臂外缘漏出领结）
+  // 3. Yier's neck band and double-lobed bow tie (clipped by the current effective torso so that the arms' outer edges never expose the bow tie)
   if (character === '一二') {
     ctx.save();
     ctx.clip(
@@ -493,7 +493,7 @@ function drawCheekRubArtwork240(
     ctx.restore();
   }
 
-  // 4. 头部底色 + 腮红
+  // 4. Head base color + blush
   const headFillPath = buildHeadOutline(s, true, armLift);
   ctx.fillStyle = pal.fur;
   ctx.fill(headFillPath);
@@ -505,7 +505,7 @@ function drawCheekRubArtwork240(
   oval(ctx, s.rBlushX, s.rBlushY, s.blushRx, s.blushRy, -0.08);
   ctx.restore();
 
-  // 5. 头部外轮廓描边 + 向上搓脸折弧
+  // 5. Head outer outline stroke + upward rubbing fold arc
   ctx.strokeStyle = ink;
   ctx.lineWidth = strokeW;
   if (character === '一二') {
@@ -515,11 +515,11 @@ function drawCheekRubArtwork240(
   }
   drawCheekFoldOverlap(ctx, s);
 
-  // 6. 五官
+  // 6. Facial features
   drawEyes(ctx, s);
   drawMouth(ctx, character, s);
 
-  // 7. 爪顶正半圆压进脸颊的接触阴影弧
+  // 7. Contact shadow arc of the paw top's half circle pressing into the cheek
   if (shadowAlpha > 0.01) {
     ctx.save();
     ctx.globalAlpha *= shadowAlpha;
@@ -530,7 +530,7 @@ function drawCheekRubArtwork240(
     ctx.restore();
   }
 
-  // 8. 双圆柱手臂
+  // 8. Two cylindrical arms
   if (armLift > 0.04) {
     ctx.fillStyle = pal.fur;
     ctx.fill(leftPaw.fillPath);
@@ -547,7 +547,7 @@ function drawCheekRubArtwork240(
   return hit;
 }
 
-// 与 bearScene.ts 静息态（reach=0）一致的躯干 + 静息左爪路径（保证入退场过渡期间身体稳坐原地）
+// Torso + resting left paw path consistent with the bearScene.ts resting state (reach=0) (ensures the body sits steadily in place during the entrance/exit transitions)
 const exactIdleTorsoEdge = new Path2D(
   'M 86 171 C 85 178 75 196 80 201 L 148 201 '
   + 'C 155 191 150 186 147 180 C 152 187 171 187 171 177 '

@@ -1,87 +1,59 @@
-import { bearToScene, drawBearScene, drawWorkstation, ink, type Character, type Workstation } from './bearScene';
+import { bearToScene, colors, drawBearScene, drawWorkstation, ink, type Character, type Workstation } from './bearScene';
 import { clamp, easeOutCubic, smoothStep } from './drawUtils';
+import { exitFrames } from './exitPoses';
 import { drawKeyboard } from './keyboard';
 import { drawMouse } from './mouse';
+import { getLanguage } from './i18n';
 
-// 还原 697.gif（一二）与 698.gif（布布）的「蹬桌下班」退场动作：
-// 0–160ms 静默态实心微沉起势 + 皱眉，160–2700ms 播放 #3–#23 蹬远旋转退场，
-// 并在 #9 蹬桌瞬间同步触发键盘被蹬走滑动，#10 起以纯矢量笔触绘制「下班」。
+// Recreates the "kick off the desk and clock out" exit of 697.gif (Yier) and 698.gif (Bubu):
+// 0–160ms solid slight sink wind-up in the quiet state + frown, 160–2700ms plays #3–#23 kicking away and spinning out,
+// and at the moment of the kick at #9 the keyboard is kicked away and slides in sync, and from #10 a pure vector "Bye!" is drawn.
 export const exitMs = 2_700;
 
-const frames = new Image();
-frames.src = new URL('./assets/exit-frames.webp', import.meta.url).href;
-
-// 640×560 高清无损图集（原始 240×210 区域的 8/3 倍超采样重建）：
-// 6 列 × 7 行，前 20 格为一二（#3–#22），后 20 格为布布（#3–#22）。
-const tileWidth = 640;
-const tileHeight = 560;
-const cols = 6;
-const slotsPerCharacter = 20;
 const startFrame = 3;
 const endFrame = 23;
-const lastBearFrame = 21;
+const trembleFrame = 6;
+const kickFrame = 9;
 const prepMs = 160;
 const frameDurationMs = (exitMs - prepMs) / (endFrame - startFrame + 1);
 
 const gifScale = 2.06;
-const drawWidth = 240 * gifScale;
-const drawHeight = 210 * gifScale;
-const spriteX = 96;
-const spriteY = 2;
-
-let spriteFrame: HTMLCanvasElement | null = null;
-let spriteContext: CanvasRenderingContext2D | null = null;
-let cachedSlot = -1;
-
-function ensureSpriteFrame(): CanvasRenderingContext2D | null {
-  if (!spriteFrame) {
-    spriteFrame = document.createElement('canvas');
-    spriteFrame.width = tileWidth;
-    spriteFrame.height = tileHeight;
-    spriteContext = spriteFrame.getContext('2d');
-    cachedSlot = -1;
-  }
-  return spriteContext;
-}
-
-export function releaseExitBuffer(): void {
-  if (!spriteFrame) return;
-  spriteFrame.width = 0;
-  spriteFrame.height = 0;
-  spriteFrame = null;
-  spriteContext = null;
-  cachedSlot = -1;
-}
+const originX = 96;
+const originY = 2;
+const poseScale = gifScale * 240 / 640;
 
 const noRub = { x: 0, y: 0, amount: 0 };
 
-// 矢量「下班」手写笔触（在原始 240×240 GIF 坐标系中定位，避免低清位图白边与闪烁）。
+// Hand-written labels, positioned in the original 240×240 GIF coordinate system: vector "下班" strokes for
+// Chinese (crisp on any desktop, no low-res bitmap halo or flicker), a "Bye!" text label for English.
 const xiabanStrokes = new Path2D([
   // 下
   'M 14 49 Q 29 48 45 48',
   'M 29.5 49 Q 29.8 65 30.2 80',
   'M 35 59 Q 39.5 61.5 43.5 65',
-  // 班：左「王」
+  // 班: left 王
   'M 10 101 Q 16.5 100.5 23 100',
   'M 11 113 Q 17 113 23 113',
   'M 17 101 L 17.5 126.5',
   'M 11 128 Q 17.5 127 24.5 125.5',
-  // 班：中「丶」与竖撇
+  // 班: middle dot and vertical stroke
   'M 28.5 107.5 L 28.5 115.5',
   'M 35 94 Q 34 114 32 130.5',
-  // 班：右「王」
+  // 班: right 王
   'M 39.5 101.5 Q 46.5 101 52.5 100.5',
   'M 39 113.5 Q 46.5 113 53.5 113',
   'M 46.5 102 Q 46.2 114 45.5 127',
   'M 38.5 128 Q 47 127.5 55.5 127.5',
 ].join(' '));
 
-function exitFramesReady(): boolean {
-  return frames.complete && frames.naturalWidth > 0;
-}
+const clockOutLabel = 'Bye!';
+const clockOutLabelFont = '900 30px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", cursive, sans-serif';
 
-export function redrawWhenExitLoads(render: () => void): void {
-  if (!frames.complete) frames.addEventListener('load', render, { once: true });
+// #3–#5 refresh on a pose timer; from #6 the desk shaking, sliding out and the text are drawn continuously.
+export function exitHoldUntil(time: number): number {
+  const frame = Math.floor((time - prepMs) / frameDurationMs);
+  if (frame < 0 || startFrame + frame >= trembleFrame) return 0;
+  return prepMs + (frame + 1) * frameDurationMs;
 }
 
 function drawTransitionBrows(ctx: CanvasRenderingContext2D): void {
@@ -99,37 +71,54 @@ function drawTransitionBrows(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
-function drawSpriteFrame(
+function drawExitPose(
   ctx: CanvasRenderingContext2D,
   character: Character,
-  frameIndex: number,
   rawFrame: number,
 ): void {
-  if (frameIndex > lastBearFrame) {
-    releaseExitBuffer();
-    return;
-  }
-  if (!exitFramesReady()) return;
-  const targetContext = ensureSpriteFrame();
-  if (!targetContext || !spriteFrame) return;
-  const localIndex = clamp(frameIndex - startFrame, 0, slotsPerCharacter - 1);
-  const slot = localIndex + (character === '布布' ? slotsPerCharacter : 0);
-  if (slot !== cachedSlot) {
-    const col = slot % cols;
-    const row = Math.floor(slot / cols);
-    // 先按原尺寸复制单帧，避免缩放时采到相邻格的像素。
-    targetContext.clearRect(0, 0, tileWidth, tileHeight);
-    targetContext.drawImage(frames, col * tileWidth, row * tileHeight, tileWidth, tileHeight,
-      0, 0, tileWidth, tileHeight);
-    cachedSlot = slot;
-  }
-  // 退场后段（#14–#17）顺滑补齐右侧 10px，确保角色完全滑出画布右缘而非在 x=590 处截断。
-  const exitSlideX = 10 * smoothStep((rawFrame - 14) / 3);
+  const isBubu = character === '布布';
+  // #22, #23: the character has left the frame; the desk and text keep playing.
+  const frame = exitFrames[Math.floor(rawFrame) - startFrame];
+  if (!frame) return;
+  const pose = frame[character];
 
+  // #14–#17: move the original art's right boundary outside the canvas, to avoid cutting off early as it exits.
+  const exitSlideX = 10 * smoothStep((rawFrame - 14) / 3);
   ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(spriteFrame, spriteX + exitSlideX, spriteY, drawWidth, drawHeight);
+  ctx.translate(originX + exitSlideX, originY);
+  ctx.scale(poseScale, poseScale);
+  ctx.fillStyle = ink;
+  ctx.fill(pose.outline, 'evenodd');
+  ctx.fillStyle = colors[character].fur;
+  ctx.fill(pose.fur, 'evenodd');
+  if (frame.limbs) {
+    ctx.lineWidth = frame.limbs.width;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ink;
+    ctx.stroke(frame.limbs.folds);
+  }
+  ctx.fillStyle = ink;
+  if (pose.pads) ctx.fill(pose.pads);
+  if (pose.bow) ctx.fill(pose.bow);
+  if (pose.cheeks) {
+    ctx.fillStyle = colors[character].blush;
+    ctx.fill(pose.cheeks);
+  }
+  if (pose.mouth) {
+    ctx.fillStyle = '#fd7673';
+    ctx.fill(pose.mouth);
+  }
+
+  const shell = ctx.createLinearGradient(0, frame.chairTop, 0, frame.chairBottom);
+  shell.addColorStop(0, isBubu ? '#8b7570' : '#ffc1c3');
+  shell.addColorStop(1, isBubu ? '#796764' : '#f2b3b5');
+  ctx.fillStyle = shell;
+  ctx.fill(isBubu && frame.bubuChair ? frame.bubuChair : frame.chair);
+  if (pose.base) {
+    ctx.fillStyle = '#d4cecc';
+    ctx.fill(pose.base);
+  }
   ctx.restore();
 }
 
@@ -141,18 +130,30 @@ function drawXiabanText(ctx: CanvasRenderingContext2D, rawFrame: number): void {
 
   ctx.save();
   ctx.globalAlpha *= smoothStep(enter * 1.4);
-  ctx.translate(spriteX + 29 * gifScale, spriteY + 90 * gifScale + bobY);
+  ctx.translate(originX + 29 * gifScale, originY + 90 * gifScale + bobY);
   ctx.scale(gifScale * pop, gifScale * pop);
   ctx.translate(-32, -90);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // 保留原画风格的细白描边（纯矢量渲染，深色桌面上清晰且无闪烁）
+  if (getLanguage() === 'zh') {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.6 + 3.0;
+    ctx.stroke(xiabanStrokes);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4.6;
+    ctx.stroke(xiabanStrokes);
+    ctx.restore();
+    return;
+  }
+  ctx.font = clockOutLabelFont;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Keep a thin white outline in the original art style (readable on dark desktops, no flicker)
+  ctx.lineWidth = 7;
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 4.6 + 3.0;
-  ctx.stroke(xiabanStrokes);
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 4.6;
-  ctx.stroke(xiabanStrokes);
+  ctx.strokeText(clockOutLabel, 32, 90);
+  ctx.fillStyle = ink;
+  ctx.fillText(clockOutLabel, 32, 90);
   ctx.restore();
 }
 
@@ -169,13 +170,13 @@ function drawKickedWorkstation(
   let mouseDx = 0;
   let mouseDy = 0;
 
-  if (rawFrame >= 6 && rawFrame < 9) {
-    const p = (rawFrame - 6) / 3;
+  if (rawFrame >= trembleFrame && rawFrame < kickFrame) {
+    const p = (rawFrame - trembleFrame) / (kickFrame - trembleFrame);
     const tremble = Math.sin(p * Math.PI * 5) * 1.4;
     kbDx = -2 * p + tremble * 0.5;
     kbDy = 2 * p + tremble * 0.4;
-  } else if (rawFrame >= 9) {
-    const kick = easeOutCubic(clamp((rawFrame - 9) / 4.2));
+  } else if (rawFrame >= kickFrame) {
+    const kick = easeOutCubic((rawFrame - kickFrame) / 4.2);
     kbDx = -2 - 34 * kick;
     kbDy = 2 + 22 * kick;
     kbRot = (-6.5 * kick * Math.PI) / 180;
@@ -217,9 +218,7 @@ export function drawExit(
   }
 
   const rawFrame = startFrame + (t - prepMs) / frameDurationMs;
-  const frameIndex = Math.min(endFrame, Math.floor(rawFrame));
-
-  drawSpriteFrame(ctx, character, frameIndex, rawFrame);
+  drawExitPose(ctx, character, rawFrame);
   drawXiabanText(ctx, rawFrame);
   drawKickedWorkstation(ctx, rawFrame, character, workstation);
 }

@@ -1,5 +1,6 @@
 import type { Character, HeadHitArea } from './bearScene';
 import { mix } from './drawUtils';
+import { getLanguage } from './i18n';
 
 export const fishingFrameMs = 90;
 export const fishingEntryFrame = 8;
@@ -27,14 +28,14 @@ const fishingScale = 1.68;
 const fishingX = 75;
 const fishingY = 34;
 
-// 240×240 原摸鱼坐标系（经 positionMirroredArtwork 水平镜像后定位到主场景）。
+// Original 240×240 slacking-off coordinate system (positioned into the main scene after horizontal mirroring via positionMirroredArtwork).
 const deskFillPath = new Path2D(
   'M 16 208 L 217 181 C 230 183 239 191 239 199 C 240 211 190 226 128 232 '
   + 'C 88 237 55 239 36 234 Q 19 230 16 208 Z',
 );
 const deskTopLine = new Path2D('M 17 208 L 218 181');
 
-// 身体躯干（仅描近侧背缘，远侧由左手与脚丫衔接）。
+// Body torso (only the near-side back edge is drawn; the far side joins the left hand and the foot).
 const torsoFillPath = new Path2D(
   'M 49 148 C 43 162 45 182 54 198 L 62 206 L 176 188 '
   + 'C 180 176 179 156 175 138 L 160 124 L 62 132 Z',
@@ -43,7 +44,7 @@ const torsoOutline = new Path2D(
   'M 52 155 C 44 165 45 182 52 194 Q 56 201 60 204',
 );
 
-// 头部轮廓（画面左侧 y≈102 内收钝角、下颊微鼓；画面右侧椅背附近 y≈129 微内凹）。
+// Head outline (left side of the frame at y≈102 curves inward to an obtuse angle with a slightly puffy lower cheek; right side near the chair back at y≈129 is slightly concave).
 const headFillPath = new Path2D(
   'M 17.5 129.5 C 12.8 119.5 11.2 108.5 11.4 96.5 C 11.6 82.0 14.5 68.0 21.0 55.5 '
   + 'C 31.0 38.5 52.0 24.5 79.0 21.0 C 90.0 19.8 101.0 19.8 112.0 20.6 '
@@ -59,39 +60,39 @@ const headStrokePath = new Path2D(
   + 'C 138.0 22.8 159.5 37.0 170.5 59.0 C 178.0 73.0 180.4 87.5 179.8 102.0 '
   + 'C 184.8 111.0 186.4 120.5 185.6 128.5 C 184.8 135.5 182.0 140.5 177.5 144.5',
 );
-// 交接帧（f=8）手臂与脸颊交界下方细圆弧（圆心在下方）。
+// Thin arc below the junction of arm and cheek at the hand-off frame (f=8) (circle center below).
 const cheekUnderArcPath = new Path2D('M 75.5 164.4 Q 72.8 164.2 70.0 165.8');
-// 宽缓平底的圆润 ω 小嘴。
+// Wide, gentle, flat-bottomed rounded omega-shaped mouth.
 const smilePath = new Path2D(
   'M 105.8 109.6 C 105.4 113.4 111.8 113.4 113.2 110.1 C 114.6 113.0 121.0 112.6 120.5 108.4',
 );
 
-// 蓝色小鱼随抚摸产生挤压回弹与鱼尾滞后拉伸（10 帧循环与拍鱼手爪同步，f=8 为交接帧）。
+// The blue fish squashes and rebounds as it is petted, with its tail stretching with lag (10-frame loop synchronized with the fish-patting paw; f=8 is the hand-off frame).
 interface FishPose {
-  // 鱼身受压下陷与向尾侧斜切程度（0=饱满弹起，1=峰值挤压）
+  // Degree to which the fish body is pressed down and sheared toward the tail (0=full and springy, 1=peak squash)
   squash: number;
-  // 鱼尾向后拉伸与微翘程度（带 1 帧弹性滞后；f=4 初压时微收）
+  // Degree to which the tail stretches back and flicks up (with 1 frame of elastic lag; slightly retracted at f=4 when first pressed)
   tail: number;
 }
 
 const fishKeyframes: readonly FishPose[] = [
-  { squash: 0.00, tail: 0.00 }, // f=0: 高抬爪，鱼身完全饱满弹起
-  { squash: 0.00, tail: 0.00 }, // f=1: 高抬略前倾
-  { squash: 0.00, tail: 0.00 }, // f=2: 前挥落尚未压实
-  { squash: 0.08, tail: 0.00 }, // f=3: 刚接触鱼背微微受压
-  { squash: 0.30, tail: -0.15 }, // f=4: 前伸按压鱼背开始下陷，鱼尾微收蓄力
-  { squash: 0.65, tail: 0.15 }, // f=5: 贴背回抚，鱼身明显下压斜切，鱼尾开始伸展
-  { squash: 0.90, tail: 0.58 }, // f=6: 深度压抹，鱼尾显著后拉
-  { squash: 1.00, tail: 1.00 }, // f=7: 峰值挤压与鱼尾最大拉伸微翘
-  { squash: 0.65, tail: 0.60 }, // f=8: 交接帧，鱼身先回弹、鱼尾弹性滞后
-  { squash: 0.08, tail: 0.30 }, // f=9: 爪离鱼背，鱼身迅速弹回、鱼尾收拢
+  { squash: 0.00, tail: 0.00 }, // f=0: paw raised high, fish body fully plump and sprung up
+  { squash: 0.00, tail: 0.00 }, // f=1: raised high, leaning slightly forward
+  { squash: 0.00, tail: 0.00 }, // f=2: swinging forward and down, not yet pressing
+  { squash: 0.08, tail: 0.00 }, // f=3: just touching the fish's back, slightly pressed
+  { squash: 0.30, tail: -0.15 }, // f=4: reaching forward and pressing the fish's back, starting to sink; tail slightly retracted, storing energy
+  { squash: 0.65, tail: 0.15 }, // f=5: stroking back along the back, fish body clearly pressed and sheared, tail starting to stretch
+  { squash: 0.90, tail: 0.58 }, // f=6: deep pressing stroke, tail pulled back noticeably
+  { squash: 1.00, tail: 1.00 }, // f=7: peak squash and maximum tail stretch with a slight flick
+  { squash: 0.65, tail: 0.60 }, // f=8: hand-off frame, fish body rebounds first, tail lags elastically
+  { squash: 0.08, tail: 0.30 }, // f=9: paw leaves the fish's back, body snaps back quickly, tail gathers in
 ];
 
-// 画面左侧扶住鱼头的小爪。
+// Small paw on the left of the frame holding the fish's head.
 const holdPawPath = new Path2D();
 holdPawPath.ellipse(171.5, 157.5, 8.2, 10.4, -0.06, 0, Math.PI * 2);
 
-// 搭在黄桌板上的两只脚丫（底端与桌边线无缝衔接，一二带深棕圆弧脚垫）。
+// Two feet resting on the yellow desk board (bottom ends join the desk edge line seamlessly; Yier has a dark-brown round foot pad).
 const leftFootFill = new Path2D(
   'M 85.0 187.0 C 89.5 180.8 100.5 180.4 106.2 186.5 '
   + 'C 109.8 191.0 109.8 199.5 105.0 204.5 C 100.2 209.5 90.5 208.5 84.0 199.0 '
@@ -127,42 +128,50 @@ type PawPts = [
   number, number, number, number, number, number,
 ];
 
-// 摸鱼手爪 10 帧循环关键姿（全循环 20 帧 = 2 轮 × 10 帧，f=8 为进退交接帧）。
+// 10-frame keyframe poses of the fish-patting paw (full loop of 20 frames = 2 rounds × 10 frames; f=8 is the in/out hand-off frame).
 interface PatPose {
-  // 肩部起点 (p0x, p0y)：略探出脸颊下边线呈现关节尖；cheekStep 控制前伸帧（f=2..7）肩折下方柔和折痕
+  // Shoulder start point (p0x, p0y): slightly poking out below the cheek's lower edge to show the joint tip; cheekStep controls the soft crease below the shoulder fold in the reach frames (f=2..7)
   p0x: number;
   p0y: number;
   cheekStep: number;
-  // 从 (p0x, p0y) 出发的三段三次贝塞尔：[c1x,c1y, c2x,c2y, p1x,p1y, c3x,c3y, c4x,c4y, p2x,p2y, c5x,c5y, c6x,c6y, p3x,p3y]
+  // Three cubic Bezier segments starting from (p0x, p0y): [c1x,c1y, c2x,c2y, p1x,p1y, c3x,c3y, c4x,c4y, p2x,p2y, c5x,c5y, c6x,c6y, p3x,p3y]
   pts: Readonly<PawPts>;
 }
 
 const blendedPawPts: PawPts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const patKeyframes: readonly PatPose[] = [
-  // f=0: 竖直高抬小爪
+  // f=0: small paw raised straight up
   { p0x: 74.8, p0y: 165.2, cheekStep: 0.0, pts: [77.6, 153.5, 80.5, 140.5, 91.5, 139.8, 102.5, 139.5, 104.0, 150.0, 101.0, 160.0, 100.0, 163.5, 99.0, 166.5, 97.8, 169.2] },
-  // f=1: 高抬略微前倾
+  // f=1: raised high, leaning slightly forward
   { p0x: 76.8, p0y: 165.4, cheekStep: 0.0, pts: [80.5, 154.5, 86.0, 141.5, 98.0, 140.8, 109.0, 140.5, 111.5, 150.0, 107.0, 159.5, 104.5, 163.5, 101.2, 166.5, 98.5, 168.8] },
-  // f=2: 斜向 45° 前挥落
+  // f=2: swinging forward and down at 45°
   { p0x: 80.2, p0y: 165.0, cheekStep: 0.7, pts: [85.8, 155.2, 93.5, 143.2, 107.0, 143.0, 116.5, 143.5, 117.5, 154.0, 111.5, 162.0, 108.0, 165.2, 103.0, 166.5, 98.8, 167.8] },
-  // f=3: 前伸落向鱼背
+  // f=3: reaching forward toward the fish's back
   { p0x: 85.8, p0y: 164.8, cheekStep: 1.0, pts: [91.8, 156.5, 101.0, 148.5, 114.0, 148.6, 122.2, 149.4, 123.5, 157.5, 119.5, 163.5, 116.0, 167.2, 106.5, 168.8, 98.5, 168.8] },
-  // f=4: 沿鱼背平抚最远伸展
+  // f=4: stroking flat along the fish's back at the farthest extension
   { p0x: 87.5, p0y: 164.8, cheekStep: 1.0, pts: [94.8, 157.5, 105.0, 152.8, 116.8, 153.2, 125.8, 154.2, 127.8, 162.5, 120.5, 167.2, 114.5, 170.5, 103.5, 171.2, 96.2, 169.6] },
-  // f=5: 贴鱼背开始向后回抚
+  // f=5: pressed against the fish's back, starting to stroke backward
   { p0x: 86.5, p0y: 164.8, cheekStep: 1.0, pts: [93.8, 158.6, 102.0, 156.2, 110.2, 156.8, 118.8, 157.8, 120.8, 166.0, 115.8, 170.5, 111.5, 173.4, 102.0, 173.8, 95.2, 171.8] },
-  // f=6: 继续向鱼尾方向回抚
+  // f=6: continuing to stroke toward the tail
   { p0x: 83.2, p0y: 164.8, cheekStep: 0.9, pts: [89.8, 158.2, 96.8, 156.0, 103.5, 156.8, 111.8, 158.0, 114.0, 166.5, 109.5, 171.2, 105.5, 173.6, 97.5, 173.8, 91.5, 172.0] },
-  // f=7: 收到鱼背偏后段轻收
+  // f=7: gently drawing in toward the rear of the fish's back
   { p0x: 80.8, p0y: 164.6, cheekStep: 0.6, pts: [86.5, 158.2, 92.5, 156.0, 98.5, 157.0, 106.8, 158.5, 109.0, 167.5, 104.5, 172.0, 100.2, 174.2, 92.5, 173.8, 88.2, 171.2] },
-  // f=8: 进退交接帧
+  // f=8: in/out hand-off frame
   { p0x: 76.5, p0y: 162.8, cheekStep: 0.0, pts: [79.5, 156.2, 86.5, 152.0, 95.5, 153.2, 103.5, 154.5, 105.0, 166.0, 98.5, 172.0, 94.0, 174.8, 89.8, 173.6, 88.2, 170.5] },
-  // f=9: 抬离鱼背准备进入下一轮高抬爪
+  // f=9: lifting off the fish's back, ready for the next round of the raised paw
   { p0x: 75.2, p0y: 165.2, cheekStep: 0.0, pts: [78.2, 154.2, 84.5, 144.5, 96.0, 144.8, 105.5, 145.5, 107.5, 155.5, 102.5, 162.0, 100.2, 165.5, 96.8, 167.8, 93.8, 167.2] },
 ];
 
-// 手写「摸鱼中…」双帧抖动纯矢量笔触（46×156 竖排字框，不镜像；圆润童趣歪扭手写体 + 外圈白边 + 奇偶帧轻微手绘抖动）。
+// Hand-written "Slacking…" label drawn as vertical text (46×156 box, not mirrored; rounded playful font + white outline + slight hand-drawn jitter on alternate frames).
+const slackingLabel = 'Slacking…';
+const slackingLabelFont = '900 30px "ZCOOL KuaiLe", "Marker Felt", "Chalkboard SE", "Comic Sans MS", "YouYuan", cursive, sans-serif';
+const slackingJitter: readonly [number, number, number][] = [
+  [0, 0, 0],
+  [0.8, -0.9, 0.03],
+];
+
+// Chinese: hand-written vector "摸鱼中…" strokes with two jittering frames (same 46×156 vertical box).
 interface MoyuTitleFrame {
   strokes: Path2D;
   dots: readonly [number, number][];
@@ -171,11 +180,11 @@ interface MoyuTitleFrame {
 const moyuTitleFrames: readonly [MoyuTitleFrame, MoyuTitleFrame] = [
   {
     strokes: new Path2D([
-      // 摸：左「扌」（微斜圆润）
+      // 摸: left 扌 (slightly slanted, rounded)
       'M 8.2 24.4 Q 13.0 23.4 18.2 22.8',
       'M 13.4 17.5 Q 14.3 30.0 13.4 41.2 Q 12.8 44.2 9.4 41.4',
       'M 8.5 34.4 Q 13.2 33.0 17.6 31.2',
-      // 摸：右「莫」（微歪童趣）
+      // 摸: right 莫 (slightly crooked, playful)
       'M 21.4 18.8 Q 29.8 17.6 37.6 18.2',
       'M 25.4 14.6 Q 26.0 18.0 26.2 21.2',
       'M 33.8 14.4 Q 33.4 18.0 32.8 21.0',
@@ -185,7 +194,7 @@ const moyuTitleFrames: readonly [MoyuTitleFrame, MoyuTitleFrame] = [
       'M 29.8 35.4 Q 28.4 41.2 22.8 45.6',
       'M 30.4 39.4 Q 33.6 42.4 37.4 44.6',
 
-      // 鱼：圆胖「⺈」+ 微鼓「田」+ 微微右上翘的底横
+      // 鱼: chubby ⺈ + slightly puffy 田 + a bottom stroke tilting up to the right
       'M 19.6 50.8 Q 16.0 54.6 12.2 58.2',
       'M 18.0 52.8 Q 25.2 51.6 31.2 52.8 Q 29.8 55.8 27.2 58.2',
       'M 16.4 59.6 Q 25.2 58.0 33.6 59.2 Q 35.0 65.8 33.4 72.4 Q 25.0 73.8 17.2 72.6 Q 15.6 66.0 16.4 59.6 Z',
@@ -193,7 +202,7 @@ const moyuTitleFrames: readonly [MoyuTitleFrame, MoyuTitleFrame] = [
       'M 24.8 59.2 Q 25.3 65.8 24.8 72.4',
       'M 14.5 79.8 Q 26.5 78.6 38.6 77.2',
 
-      // 中：圆角微歪「口」+ 微弧中竖
+      // 中: rounded, slightly crooked 口 + gently curved middle stroke
       'M 15.2 93.4 Q 25.4 92.2 35.2 93.2 Q 36.2 99.6 34.8 105.6 Q 25.0 107.0 16.2 105.8 Q 14.4 99.6 15.2 93.4 Z',
       'M 24.8 86.5 Q 25.5 100.5 25.0 114.6',
     ].join(' ')),
@@ -204,13 +213,13 @@ const moyuTitleFrames: readonly [MoyuTitleFrame, MoyuTitleFrame] = [
     ],
   },
   {
-    // 奇数帧：细微有机手绘抖动（每笔偏移 0.6–1.4px 与轻微弧度变化）
+    // Odd frame: subtle organic hand-drawn jitter (each stroke offset by 0.6–1.4px with slight curvature changes)
     strokes: new Path2D([
-      // 摸：左「扌」
+      // 摸: left 扌
       'M 7.8 25.0 Q 13.4 24.0 18.5 23.0',
       'M 13.9 18.0 Q 14.6 30.8 13.0 41.8 Q 12.2 44.6 9.0 41.8',
       'M 8.2 35.2 Q 13.0 33.4 17.8 31.8',
-      // 摸：右「莫」
+      // 摸: right 莫
       'M 21.0 19.4 Q 30.2 18.2 38.0 18.8',
       'M 25.8 15.0 Q 26.2 18.4 25.8 21.8',
       'M 34.2 14.8 Q 33.6 18.4 33.2 21.6',
@@ -272,14 +281,14 @@ function patPoseAt(elapsedMs: number): {
     tail: mix(fa.tail, fb.tail, t),
   };
 
-  // 第 11–13 帧闭眼眨一下（第 12 帧完全闭成横线）。
+  // Blink on frames 11–13 (frame 12 is fully closed into a horizontal line).
   let eyeOpen = 1;
   if (f >= 10.6 && f <= 13.6) {
     const dist = Math.abs(f - 12.1);
     eyeOpen = dist < 0.45 ? 0 : Math.min(1, (dist - 0.45) / 1.05);
   }
   const titleVariant: 0 | 1 = (Math.floor(f) % 2 === 0 ? 0 : 1);
-  // 仅在交接帧 f=8 附近保留脸颊下方细圆弧，避免在抬爪帧（f=0/1/9）多出横向毛刺。
+  // Keep the thin arc below the cheek only near the hand-off frame f=8, to avoid extra horizontal burrs in the raised-paw frames (f=0/1/9).
   const distTo8 = Math.min(Math.abs(cyclePos - 8), patCycleLength - Math.abs(cyclePos - 8));
   const underArcAlpha = Math.max(0, 1 - distTo8 / 0.7);
   return { pose: { p0x, p0y, cheekStep, pts: blendedPawPts }, fish, eyeOpen, titleVariant, underArcAlpha };
@@ -293,13 +302,13 @@ interface EarSpec {
   angle: number;
 }
 
-// 双耳椭圆几何参数（240×240 原摸鱼坐标系）。
+// Ear ellipse geometry parameters (original 240×240 slacking-off coordinate system).
 const earSpecs: readonly EarSpec[] = [
   { cx: 24.5, cy: 51.0, rx: 19.6, ry: 18.8, angle: -0.52 },
   { cx: 142.5, cy: 34.0, rx: 19.2, ry: 17.8, angle: 0.44 },
 ];
 
-// 布布头线只在双耳开口内留白（使用独立 Path2D 再 addPath，避免两个椭圆间产生连线）。
+// Bubu's head line is left blank only inside the two ear openings (use a separate Path2D and addPath, to avoid a connecting line between the two ellipses).
 const bubuEarStrokeClip = (() => {
   const clip = new Path2D();
   clip.rect(-10, -10, frameSize + 20, frameSize + 20);
@@ -321,7 +330,7 @@ function drawEar(ctx: CanvasRenderingContext2D, character: Character, ear: EarSp
   ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   if (character === '布布') {
-    // 布布耳廓浅棕毛边（深棕内耳随后绘制并严格齐平于头线内侧边缘）
+    // Bubu's light-brown fur edge on the outer ear (the dark-brown inner ear is drawn afterward, kept flush with the inner edge of the head line)
     ctx.fillStyle = furColors.布布;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx - 3.6, ry - 3.6, 0, 0, Math.PI * 2);
@@ -360,7 +369,7 @@ function drawHead(ctx: CanvasRenderingContext2D, character: Character, eyeOpen: 
   ctx.fill(headFillPath);
 
   if (character === '布布') {
-    // 布布深棕内耳，再以缩进至头线内缘的头顶毛色裁平内耳底缘。
+    // Bubu's dark-brown inner ear, then trim the bottom edge of the inner ear with the top-of-head fur color inset to the inner edge of the head line.
     for (const ear of earSpecs) {
       ctx.save();
       ctx.translate(ear.cx, ear.cy);
@@ -403,7 +412,7 @@ function drawHead(ctx: CanvasRenderingContext2D, character: Character, eyeOpen: 
   ctx.stroke(headStrokePath);
   ctx.restore();
 
-  // 双眼与小嘴（眨眼横线顺应脸部微倾）
+  // Eyes and small mouth (blink lines follow the slight tilt of the face)
   ctx.fillStyle = ink;
   ctx.strokeStyle = ink;
   ctx.lineCap = 'round';
@@ -422,7 +431,7 @@ function traceFishBody(ctx: CanvasRenderingContext2D, { squash: s, tail: tl }: F
   const upperTipX = 75.8 - 2.1 * tl;
   const upperTipLift = 0.55 * tl;
   ctx.beginPath();
-  // 鱼尾根部 → 鱼背（受压时下陷并向尾侧微斜切，鱼吻由扶鱼爪固定）
+  // Tail base -> fish back (sinks when pressed and shears slightly toward the tail; the snout is fixed by the holding paw)
   ctx.moveTo(tailRootX, tailRootY);
   ctx.bezierCurveTo(
     103.5 - 1.0 * s, 164.5 + 2.2 * s,
@@ -434,9 +443,9 @@ function traceFishBody(ctx: CanvasRenderingContext2D, { squash: s, tail: tl }: F
     156.5 - 0.3 * s, 144.2 + 0.7 * s,
     163.5, 148.4,
   );
-  // 鱼吻右缘（由扶鱼爪锚定不动）
+  // Right edge of the snout (anchored by the holding paw, does not move)
   ctx.bezierCurveTo(166.5, 151.0, 167.0, 163.5, 162.0, 170.0);
-  // 鱼腹（受压时略向外下鼓）
+  // Fish belly (bulges slightly outward and down when pressed)
   ctx.bezierCurveTo(
     155.5, 178.0,
     142.0 - 0.5 * s, 186.4 + 0.5 * s,
@@ -447,7 +456,7 @@ function traceFishBody(ctx: CanvasRenderingContext2D, { squash: s, tail: tl }: F
     100.0 - 1.0 * tl, 183.5 + 0.3 * s,
     91.8 - 1.1 * tl, 182.2,
   );
-  // 分叉鱼尾（随滞后参数向后拉伸，上尾叶同步微上翘）
+  // Forked tail (stretches back with the lag parameter, the upper lobe flicks up in sync)
   ctx.bezierCurveTo(
     87.8 - 1.3 * tl, 183.5,
     85.0 - 1.5 * tl, 188.5 + 0.2 * tl,
@@ -494,7 +503,7 @@ function drawFish(ctx: CanvasRenderingContext2D, fish: FishPose): void {
   ctx.fill();
   ctx.stroke();
 
-  // 鱼鳃（顶端随鱼背下沉并向尾侧斜切）
+  // Gill (top sinks with the fish back and shears toward the tail)
   ctx.lineWidth = 3.6;
   ctx.beginPath();
   ctx.moveTo(141.3 - 2.0 * s, 148.2 + 1.5 * s);
@@ -505,7 +514,7 @@ function drawFish(ctx: CanvasRenderingContext2D, fish: FishPose): void {
   );
   ctx.stroke();
 
-  // 胸鳍（随鱼身轻微左下移）
+  // Pectoral fin (moves slightly down-left with the fish body)
   const fx = -0.9 * s;
   const fy = 0.45 * s;
   ctx.lineWidth = 3.4;
@@ -518,7 +527,7 @@ function drawFish(ctx: CanvasRenderingContext2D, fish: FishPose): void {
   );
   ctx.stroke();
 
-  // 鱼眼（深棕外圆 + 白色反光月牙，随鱼头轻微压缩位移）
+  // Fish eye (dark-brown outer circle + white crescent highlight, slightly compressed and shifted with the fish head)
   const eyeX = 155.1 - 0.72 * s;
   const eyeY = 156.5 + 0.25 * s;
   ctx.fillStyle = ink;
@@ -563,7 +572,7 @@ function drawPattingPaw(
   ctx.strokeStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // 手臂前伸时顺延脸颊下边线衔接至肩部交点。
+  // When the arm reaches forward, extend along the cheek's lower edge to join the shoulder intersection.
   if (p0x > 75.8) {
     ctx.lineWidth = 4.4;
     ctx.beginPath();
@@ -571,7 +580,7 @@ function drawPattingPaw(
     ctx.lineTo(p0x + 1.0, 162.6);
     ctx.stroke();
   }
-  // 前伸帧（f=2..7）肩折下方柔和短折痕。
+  // Soft short crease below the shoulder fold in the reach frames (f=2..7).
   if (cheekStep > 0.02) {
     ctx.save();
     ctx.globalAlpha *= cheekStep;
@@ -582,7 +591,7 @@ function drawPattingPaw(
     ctx.stroke();
     ctx.restore();
   }
-  // 交接帧（f=8）脸颊下边线正下方极细微拱小圆弧。
+  // Very subtle small arc just below the cheek's lower edge at the hand-off frame (f=8).
   if (underArcAlpha > 0.02) {
     ctx.save();
     ctx.globalAlpha *= underArcAlpha;
@@ -661,16 +670,35 @@ function drawMoyuLayer(
 
 function drawMoyuTitle(ctx: CanvasRenderingContext2D, opacity: number, variant: 0 | 1): void {
   if (opacity <= 0.01) return;
-  const frame = moyuTitleFrames[variant];
+  const [jx, jy, jr] = slackingJitter[variant];
   ctx.save();
   ctx.translate(fishingX, fishingY);
   ctx.scale(fishingScale, fishingScale);
   ctx.globalAlpha *= opacity;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // 先绘柔和白边确保暗背景可读，再绘深棕手写字本体。
-  drawMoyuLayer(ctx, frame, '#ffffff', 10.6, 5.7);
-  drawMoyuLayer(ctx, frame, ink, 4.2, 2.7);
+  if (getLanguage() === 'zh') {
+    // Soft white outline first so it stays readable on dark backgrounds, then the dark-brown handwriting.
+    const frame = moyuTitleFrames[variant];
+    drawMoyuLayer(ctx, frame, '#ffffff', 10.6, 5.7);
+    drawMoyuLayer(ctx, frame, ink, 4.2, 2.7);
+    ctx.restore();
+    return;
+  }
+  ctx.font = slackingLabelFont;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Rotate the text to run vertically down the 46×156 box, shrinking it to fit if needed.
+  ctx.translate(23 + jx, 78 + jy);
+  ctx.rotate(Math.PI / 2 + jr);
+  const fit = Math.min(1, 150 / Math.max(1, ctx.measureText(slackingLabel).width));
+  ctx.scale(fit, fit);
+  // Soft white outline first so it stays readable on dark backgrounds, then the dark-brown handwriting.
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeText(slackingLabel, 0, 0);
+  ctx.fillStyle = ink;
+  ctx.fillText(slackingLabel, 0, 0);
   ctx.restore();
 }
 
@@ -685,7 +713,7 @@ export function drawFishingFrame(
   positionMirroredArtwork(ctx);
   const transform = ctx.getTransform();
 
-  // 1. 身体躯干
+  // 1. Body torso
   ctx.fillStyle = furColors[character];
   ctx.fill(torsoFillPath);
   ctx.strokeStyle = ink;
@@ -693,14 +721,14 @@ export function drawFishingFrame(
   ctx.lineCap = 'round';
   ctx.stroke(torsoOutline);
 
-  // 2. 头部（含耳朵、腮红、眨眼与小嘴）
+  // 2. Head (with ears, blush, blinking and small mouth)
   drawHead(ctx, character, eyeOpen);
 
-  // 3. 黄色桌板 + 画面左脚
+  // 3. Yellow desk board + left foot in the frame
   drawDeskGeometry(ctx);
   drawFoot(ctx, character, rightFootFill, rightFootStroke, rightFootYierPad);
 
-  // 4. 蓝色小鱼（随抚摸微形变）+ 远侧扶鱼爪 + 抚摸小爪 + 画面右脚
+  // 4. Blue fish (deforms slightly as it is petted) + far-side fish-holding paw + petting paw + right foot in the frame
   drawFish(ctx, fish);
   drawHoldPaw(ctx, character);
   drawPattingPaw(ctx, character, pose, underArcAlpha);
@@ -708,14 +736,18 @@ export function drawFishingFrame(
 
   ctx.restore();
 
-  // 5. 左侧竖排「摸鱼中…」双帧抖动童趣手写字（带白边）
+  // 5. Vertical "Slacking…" label on the left (hand-written, playful, jittering between two frames, with white outline)
   drawMoyuTitle(ctx, titleOpacity, titleVariant);
   return { path: head, transform };
 }
 
+export function deskBackY(x: number): number {
+  return fishingY + (177 + 40 * x / 600) * fishingScale;
+}
+
 export function clipAboveDesk(ctx: CanvasRenderingContext2D): void {
-  const left = fishingY + 177 * fishingScale;
-  const right = fishingY + 217 * fishingScale;
+  const left = deskBackY(0);
+  const right = deskBackY(600);
   ctx.beginPath();
   ctx.moveTo(0, -160);
   ctx.lineTo(600, -160);
