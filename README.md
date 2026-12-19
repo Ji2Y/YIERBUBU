@@ -179,12 +179,12 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | **Stare at them for 3 s** (eye tracking, after calibration) | Slacking? Caught at once — sweat drop, back to work. Working? They look back at you and smile |
 | **Don't look at them for 2 minutes** (eye tracking) | Boss is not watching: they slack off even while you type, until you stare them back to work |
 | **Close your eyes, or cover them with your hand** (3 s, not typing) | Nobody is watching — they start procrastinating right away. Open your eyes and 3 s later they notice: sweat drop, back to work |
-| **Doze off at the desk** (eyes closed ~10 s and no typing for 30 s) | Fall asleep too |
+| **Doze off at the desk** (eyes closed ~20 s — not just looking down — and no typing for a minute) | Fall asleep too |
 | **Come back / wake up / type while they nap** | Keep sleeping — keyboard and mouse won't wake them. **Pat or pinch the pet** (any click on it) to wake them. This applies to every nap while the feature is on |
 | **Drink** (a mug, bottle or glass at your mouth — or your hand at your mouth with your head tilted back) | Drink too: mug → hot tea, anything else → bubble tea. One full loop per sip |
 | **Eat** (food at your mouth, or your hand going to your mouth again and again) | Eat too: bowl / fork / spoon → cup noodles, anything else → drumstick |
 
-**Timing:** Settings → Camera Presence → **Timing** sets how quickly they react: slack off after you stop working (default 60 s), after you have not looked at them (120 s), after your eyes are closed (3 s), and how long until they notice you are back (3 s).
+**Timing:** Settings → Camera Presence → **Timing** sets how quickly they react: slack off after you stop working (default 60 s), after you have not looked at them (120 s), after your eyes are closed (3 s), how long closed eyes take to count as dozing off (20 s), and how long until they notice you are back (3 s).
 
 **Eye tracking:** in Settings → Camera Presence, click **Calibrate**. The pet hops to a few spots across your screens (side displays included); look at it at each spot (~20 s). After that it knows when you are looking at it, wherever you move it. Every click or pat on the pet, and every time you drag it somewhere new, also teaches it a little more. It is coarse (about a hand's width on screen), so it works best with the pet off to the side or on another display.
 

@@ -2089,6 +2089,7 @@ async function startBearScene(
     });
     cameraPresence.setSuspended(isHidden());
     cameraPresence.setEyesShutAfter(cameraTiming.eyesClosedSeconds * 1_000);
+    cameraPresence.setAsleepAfter(cameraTiming.dozeSeconds * 1_000);
     void cameraPresence.start();
   }
 
@@ -3128,6 +3129,7 @@ async function startBearScene(
       setRestPreferences(payload.restReminder);
       cameraTiming = normalizeCameraTiming(payload.cameraTiming);
       cameraPresence?.setEyesShutAfter(cameraTiming.eyesClosedSeconds * 1_000);
+      cameraPresence?.setAsleepAfter(cameraTiming.dozeSeconds * 1_000);
       setCameraPresence(payload.cameraPresence === true);
       if (payload.language && setLanguage(payload.language)) applyLanguage();
     });

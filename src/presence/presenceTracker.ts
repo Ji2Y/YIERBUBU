@@ -148,7 +148,9 @@ const smileOff = 0.3;
 const smileSamples = 2;
 const wakeSamples = 2;
 // Looking down at the keys reads as "eyes closed": only count sleep with no input for this long.
-const asleepQuietMs = 30_000;
+const asleepQuietMs = 60_000;
+// Eyes looking down (reading, phone, keyboard) read as half-closed lids: not "closed".
+const lookingDownNotClosed = 0.5;
 
 const phoneScoreMin = 0.35;
 const lookingDownMin = 0.55;
@@ -212,7 +214,7 @@ export class PresenceTracker {
   onPhone = false;
   private readonly awayAfterMs: number;
   private readonly returnSamples: number;
-  private readonly asleepAfterMs: number;
+  private asleepAfterMs: number;
   private eyesShutAfterMs: number;
   eyesShut = false;
   private eyesBaseline = eyesBaselineStart;
@@ -239,8 +241,13 @@ export class PresenceTracker {
   constructor(options: PresenceTrackerOptions = {}) {
     this.awayAfterMs = options.awayAfterMs ?? 12_000;
     this.returnSamples = options.returnSamples ?? 2;
-    this.asleepAfterMs = options.asleepAfterMs ?? 10_000;
+    this.asleepAfterMs = options.asleepAfterMs ?? 20_000;
     this.eyesShutAfterMs = options.eyesShutAfterMs ?? 3_000;
+  }
+
+  /** How long the eyes must stay closed (and no typing for a minute) before the owner counts as dozing off. */
+  setAsleepAfter(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) this.asleepAfterMs = ms;
   }
 
   setEyesShutAfter(ms: number): void {
@@ -413,7 +420,7 @@ export class PresenceTracker {
     }
     const closedMin = Math.max(eyesClosedMinFloor, this.eyesBaseline + eyesClosedMargin);
     const openMax = Math.max(eyesOpenMaxFloor, this.eyesBaseline + eyesOpenMargin);
-    if (closed >= closedMin) {
+    if (closed >= closedMin && (face?.lookingDown ?? 0) < lookingDownNotClosed) {
       this.eyesClosedSince ??= at;
       this.eyesOpenStreak = 0;
       const shutFor = at - this.eyesClosedSince;

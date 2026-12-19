@@ -40,7 +40,7 @@ Turn it on under **Settings → Camera Presence**.
 | Closes or covers their eyes (default 3 s) | Nobody is watching: they slack off |
 | Leaves the desk (~12 s) | Slack off; after ~3 min they nap |
 | Comes back / opens their eyes | Keep slacking for 3 s (setting), then get caught: sweat drop, back to work |
-| Dozes off (eyes closed ~10 s, no typing for 30 s) | Fall asleep too |
+| Dozes off (eyes closed ~20 s — looking down does not count — and no typing for a minute) | Fall asleep too |
 | Types or moves the mouse during a nap | Keep sleeping; only a click (pat / pinch) wakes them |
 | Drinks (cup / bottle / glass, or a hand at the mouth with the head tilted back) | Drink too: a mug gives hot tea, anything else bubble tea. One full loop per sip |
 | Smiles (about 1 s; with eye tracking, while looking at the pet) | Smile back with "^ ^" eyes for as long as the owner smiles |
@@ -132,7 +132,7 @@ Turn it on under **Settings → Camera Presence**.
 | 闭眼或用手遮住眼睛（默认 3 秒） | 没人盯着：开始摸鱼 |
 | 离开座位（约 12 秒） | 立刻摸鱼；约 3 分钟后趴桌睡觉 |
 | 回来 / 睁开眼 | 继续摸鱼 3 秒（可设置），然后被抓包：冒汗、赶紧回去干活 |
-| 打瞌睡（闭眼约 10 秒且 30 秒没打字） | 也跟着睡着 |
+| 打瞌睡（闭眼约 20 秒——低头看东西不算——且 1 分钟没打字） | 也跟着睡着 |
 | 在它们睡觉时打字或动鼠标 | 继续睡；只有点击（揉头 / 捏脸）才能叫醒 |
 | 喝东西（杯子 / 瓶子 / 玻璃杯，或手在嘴边且仰头） | 也喝：马克杯 → 热茶，其他 → 珍珠奶茶，每喝一口播放一整轮 |
 | 微笑（约 1 秒；开启眼动追踪时需看着桌宠） | 用 "^ ^" 的眼睛对你微笑，你笑多久它们就笑多久 |

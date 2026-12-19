@@ -112,6 +112,12 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
 - Smile at the bears (mouth-smile blendshapes, held ~1 s) and they smile back with "^ ^" eyes while you smile;
   with eye tracking calibrated, only when you look at them.
 
+## 11. Dozing off is harder to trigger by accident
+
+- Report: Bubu fell asleep "so quick". Looking down (reading, phone, keyboard) makes the eyelids read as closed.
+- Closed eyes no longer count while the eyes look down; dozing off needs 20 s of closed eyes (new Timing setting
+  "Nap when your eyes are closed for", 5–600 s) and a minute without typing.
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;

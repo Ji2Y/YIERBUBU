@@ -281,6 +281,11 @@ export class CameraPresence {
     this.emit(this.tracker.noteInput(performance.now()));
   }
 
+  /** How long closed eyes take to count as dozing off. */
+  setAsleepAfter(ms: number): void {
+    this.tracker.setAsleepAfter(ms);
+  }
+
   /** How long closed or covered eyes take to count as "nobody watching". */
   setEyesShutAfter(ms: number): void {
     this.tracker.setEyesShutAfter(ms);

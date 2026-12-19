@@ -25,6 +25,8 @@ export interface CameraTiming {
   unwatchedSeconds: number;
   /** Eyes closed or covered → start slacking. */
   eyesClosedSeconds: number;
+  /** Eyes closed this long (no typing for a minute) → the owner dozed off, the bears nap too. */
+  dozeSeconds: number;
   /** Back / looking again → caught after this long. */
   noticeSeconds: number;
 }
@@ -33,6 +35,7 @@ export const defaultCameraTiming: Readonly<CameraTiming> = {
   idleSeconds: 60,
   unwatchedSeconds: 120,
   eyesClosedSeconds: 3,
+  dozeSeconds: 20,
   noticeSeconds: 3,
 };
 
@@ -41,6 +44,7 @@ export const cameraTimingLimits: Readonly<Record<keyof CameraTiming, readonly [n
   idleSeconds: [5, 3600],
   unwatchedSeconds: [10, 3600],
   eyesClosedSeconds: [1, 60],
+  dozeSeconds: [5, 600],
   noticeSeconds: [0, 60],
 };
 

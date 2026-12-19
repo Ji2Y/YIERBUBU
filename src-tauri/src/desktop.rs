@@ -126,6 +126,8 @@ pub struct CameraTiming {
     unwatched_seconds: u16,
     /// Owner's eyes closed or covered → start slacking.
     eyes_closed_seconds: u16,
+    /// Owner's eyes closed this long (and no typing for a minute) → they dozed off: the bears nap too.
+    doze_seconds: u16,
     /// Owner back / looking again → get caught after this long.
     notice_seconds: u16,
 }
@@ -136,6 +138,7 @@ impl Default for CameraTiming {
             idle_seconds: 60,
             unwatched_seconds: 120,
             eyes_closed_seconds: 3,
+            doze_seconds: 20,
             notice_seconds: 3,
         }
     }
@@ -146,6 +149,7 @@ impl CameraTiming {
         (5..=3600).contains(&self.idle_seconds)
             && (10..=3600).contains(&self.unwatched_seconds)
             && (1..=60).contains(&self.eyes_closed_seconds)
+            && (5..=600).contains(&self.doze_seconds)
             && self.notice_seconds <= 60
     }
 }
@@ -3751,6 +3755,12 @@ mod tests {
         .is_valid());
         assert!(!CameraTiming {
             notice_seconds: 61,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+        assert_eq!(partial.camera_timing.doze_seconds, 20);
+        assert!(!CameraTiming {
+            doze_seconds: 4,
             ..CameraTiming::default()
         }
         .is_valid());

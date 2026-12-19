@@ -104,9 +104,9 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
   assert.equal(tracker.push({ at: 3_000, faces: [], objects: [cupAtMouth] }).activity, null);
 }
 
-// Dozing off: eyes closed for 10 s with no input; head on the desk keeps it; open eyes twice wake.
+// Dozing off (here set to 10 s of closed eyes) with no input; head on the desk keeps it; open eyes twice wake.
 {
-  const tracker = new PresenceTracker();
+  const tracker = new PresenceTracker({ asleepAfterMs: 10_000 });
   tracker.reset(0);
   const closed = { ...face, eyesClosed: 0.8 };
   const open = { ...face, eyesClosed: 0.05 };
@@ -151,10 +151,15 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
     assert.equal(update.asleep, false, `typing at ${at} is not sleeping`);
     assert.equal(update.onPhone, false, `typing at ${at} is not phone time`);
   }
-  // Stop typing and keep the eyes shut: asleep once 30 s passed since the last key and 10 s of closed eyes.
-  for (let at = 41_000; at <= 70_000; at += 1_000) update = tracker.push({ at, faces: [{ ...face, eyesClosed: 0.8 }], objects: [] });
+  // Stop typing and keep the eyes shut: not asleep while the last key is under a minute ago…
+  for (let at = 41_000; at <= 98_000; at += 1_000) {
+    update = tracker.push({ at, faces: [{ ...face, eyesClosed: 0.8 }], objects: [] });
+    assert.equal(update.asleep, false, `only ${(at - 39_000) / 1000} s since the last key`);
+  }
+  // …then asleep (60 s without typing and 20 s of closed eyes).
+  update = tracker.push({ at: 100_000, faces: [{ ...face, eyesClosed: 0.8 }], objects: [] });
   assert.equal(update.asleep, true);
-  update = tracker.noteInput(70_500);
+  update = tracker.noteInput(100_500);
   assert.deepEqual([update.asleep, update.asleepChanged], [false, true], 'a keypress wakes the owner');
 }
 
@@ -358,6 +363,23 @@ assert.equal(overlapRatio(cupOnDesk.box, mouthRegion(face)), 0);
     update = sipper.push({ at, faces: [smiling], objects: at % 1_000 === 0 ? [cupAtMouth] : null });
     assert.equal(update.smiling, false, `sipping at ${at}`);
   }
+}
+
+// Looking down (reading, phone, keyboard) makes the lids read as closed: never dozing off.
+{
+  const tracker = new PresenceTracker();
+  tracker.reset(0);
+  const readingDown = { ...face, eyesClosed: 0.8, lookingDown: 0.7 };
+  let update;
+  for (let at = 500; at <= 180_000; at += 500) {
+    update = tracker.push({ at, faces: [readingDown], objects: null });
+    assert.equal(update.asleep, false, `reading at ${at}`);
+    assert.equal(update.eyesShut, false, `reading at ${at}`);
+  }
+  // Real closed eyes (not looking down) for 20 s, no typing for a minute: dozed off.
+  const shut = { ...face, eyesClosed: 0.85, lookingDown: 0.2 };
+  for (let at = 180_500; at <= 200_500; at += 500) update = tracker.push({ at, faces: [shut], objects: null });
+  assert.equal(update.asleep, true);
 }
 
 console.log('camera presence checks passed');

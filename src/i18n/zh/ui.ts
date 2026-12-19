@@ -64,6 +64,7 @@ export const ui: Record<string, string> = {
   'Slack off when you stop working for': '你停下工作多久后开始摸鱼',
   'Slack off when you have not looked at them for': '你多久没看它们就开始摸鱼',
   'Slack off when your eyes are closed for': '你闭眼多久后开始摸鱼',
+  'Nap when your eyes are closed for': '你闭眼多久后它们跟着睡',
   'Notice you are back after': '你回来后多久被发现',
   's': '秒',
   'Calibrate': '校准',
