@@ -118,6 +118,14 @@ as closed eyes, so the owner was judged "asleep" and the pet went into its locke
 - Closed eyes no longer count while the eyes look down; dozing off needs 20 s of closed eyes (new Timing setting
   "Nap when your eyes are closed for", 5–600 s) and a minute without typing.
 
+## 12. Boss mode no longer puts the bears to sleep; opt-in
+
+- Report: the bear slept a lot and seemed to ignore the keyboard. Boss mode (not looked at for 2 min → ignore
+  typing) also stopped counting typing as activity, so after ~7 min of steady typing the long idle turned into a
+  (locked) nap. Typing now always counts as activity; boss mode never leads to a nap.
+- Boss mode is now an opt-in checkbox under Timing (off by default), since coarse webcam gaze often misses that
+  the owner is looking.
+
 ## Known gaps
 
 - Camera v2 is tested with unit tests, simulated-camera browser flows and fake camera feeds in Chromium;

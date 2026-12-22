@@ -1583,7 +1583,12 @@ async function startBearScene(
     // Typing or moving the mouse proves the owner is here and awake, whatever the camera thinks.
     noteOwnerInput();
     // …but a nap only ends with a click on the pet, and in boss mode only a stare brings them back.
-    if (napLocked || unwatchedSlacking) return;
+    if (napLocked) return;
+    if (unwatchedSlacking) {
+      // Still count the typing as activity, so boss-mode slacking never turns into "idle long enough to nap".
+      lastActivityAt = performance.now();
+      return;
+    }
     if (activeVectorRuntime) {
       vectorIdle = undefined;
       if (activeVectorRuntime.controller.activeTimelineActionId && !vectorPointerGesture) {
@@ -1913,7 +1918,7 @@ async function startBearScene(
   }
 
   function checkBossMode(now: number): void {
-    if (!gazeModel.ready || !cameraEnabled || unwatchedSlacking || ownerAway || ownerEyesShut || napLocked
+    if (!cameraTiming.bossMode || !gazeModel.ready || !cameraEnabled || unwatchedSlacking || ownerAway || ownerEyesShut || napLocked
       || isHidden() || exitStartedAt !== null || isManualInteractionActive() || calibration) return;
     // Not looked at for this long (once calibrated): slack off even while the owner types.
     if (now - lastLookedAt < cameraTiming.unwatchedSeconds * 1_000) return;

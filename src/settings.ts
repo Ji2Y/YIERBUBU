@@ -80,6 +80,7 @@ const cameraPresenceStatus = document.querySelector<HTMLParagraphElement>('#came
 const cameraPresenceDiagnostics = document.querySelector<HTMLParagraphElement>('#camera-presence-diagnostics')!;
 const gazeCalibrateAction = document.querySelector<HTMLButtonElement>('#gaze-calibrate-action')!;
 const cameraTimingInputs = [...document.querySelectorAll<HTMLInputElement>('.camera-timing-input')];
+const cameraBossMode = document.querySelector<HTMLInputElement>('#camera-boss-mode')!;
 let savedCameraTiming: CameraTiming = { ...defaultCameraTiming };
 const gazeStatusLine = document.querySelector<HTMLParagraphElement>('#gaze-status')!;
 const characterPackList = document.querySelector<HTMLUListElement>('#character-pack-list')!;
@@ -602,9 +603,10 @@ function displayPreferences(preferences: PetPreferences, overFullscreen?: boolea
 
 function displayCameraTiming(timing: CameraTiming): void {
   for (const input of cameraTimingInputs) {
-    const key = input.dataset.timing as keyof CameraTiming;
+    const key = input.dataset.timing as Exclude<keyof CameraTiming, 'bossMode'>;
     input.value = String(timing[key]);
   }
+  cameraBossMode.checked = timing.bossMode;
 }
 
 function showError(message: string, error?: unknown): void {
@@ -838,14 +840,14 @@ switchBuiltinAction.addEventListener('click', () => {
 
 form.addEventListener('submit', (event) => event.preventDefault());
 form.addEventListener('change', (event) => {
-  if (event.target instanceof HTMLInputElement && cameraTimingInputs.includes(event.target)) {
-    if (!event.target.reportValidity()) {
+  if (event.target === cameraBossMode || (event.target instanceof HTMLInputElement && cameraTimingInputs.includes(event.target))) {
+    if (event.target !== cameraBossMode && !(event.target as HTMLInputElement).reportValidity()) {
       displayCameraTiming(savedCameraTiming);
       return;
     }
-    const value = { ...savedCameraTiming };
+    const value = { ...savedCameraTiming, bossMode: cameraBossMode.checked };
     for (const input of cameraTimingInputs) {
-      const key = input.dataset.timing as keyof CameraTiming;
+      const key = input.dataset.timing as Exclude<keyof CameraTiming, 'bossMode'>;
       if (Number.isInteger(input.valueAsNumber)) value[key] = input.valueAsNumber;
     }
     saving = saving.then(async () => {

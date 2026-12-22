@@ -65,7 +65,7 @@ Turn it on under **Settings → Camera Presence**.
 - **Stare at the bears for 3 s:**
   - If they're slacking, they're caught at once.
   - If they're working, they look back and smile (new "^ ^" eyes).
-- **Boss mode:** if the owner hasn't looked at them for 2 minutes (setting), they slack off even while the owner types, until stared back to work.
+- **Boss mode (opt-in, off by default):** if the owner hasn't looked at them for 2 minutes (setting), they slack off even while the owner types, until stared back to work. Typing still counts as activity, so this never turns into a nap.
 - **Native commands:** `pet_screen_geometry`, `move_pet_window`, `request_gaze_calibration`.
 
 ### Also
@@ -157,7 +157,7 @@ Turn it on under **Settings → Camera Presence**.
 - **盯着它们 3 秒：**
   - 正在摸鱼时：立刻被抓包。
   - 正在工作时：抬头冲你微笑（新增 "^ ^" 眼睛）。
-- **老板模式：** 如果你 2 分钟（可设置）没看它们，即使你在打字它们也会摸鱼，直到你盯着它们，它们才回去干活。
+- **老板模式（需手动开启，默认关闭）：** 如果你 2 分钟（可设置）没看它们，即使你在打字它们也会摸鱼，直到你盯着它们，它们才回去干活。打字仍算作活动，所以不会因此睡着。
 - **原生命令：** `pet_screen_geometry`、`move_pet_window`、`request_gaze_calibration`。
 
 ### 其他

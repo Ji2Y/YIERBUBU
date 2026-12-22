@@ -177,7 +177,7 @@ Turn on **Settings → Camera Presence → "Notice me with the camera"** and the
 | **Come back while they slack** | Keep slacking for 3 s, then realise they are being watched — sweat drop, back to work (start typing and they are caught at once) |
 | **Smile at them** (about 1 s) | Smile back with "^ ^" eyes for as long as you keep smiling (with eye tracking: only when you look at them) |
 | **Stare at them for 3 s** (eye tracking, after calibration) | Slacking? Caught at once — sweat drop, back to work. Working? They look back at you and smile |
-| **Don't look at them for 2 minutes** (eye tracking) | Boss is not watching: they slack off even while you type, until you stare them back to work |
+| **Don't look at them for 2 minutes** (eye tracking, opt-in **Boss mode** in Timing) | Boss is not watching: they slack off even while you type, until you stare them back to work (they never fall asleep from this) |
 | **Close your eyes, or cover them with your hand** (3 s, not typing) | Nobody is watching — they start procrastinating right away. Open your eyes and 3 s later they notice: sweat drop, back to work |
 | **Doze off at the desk** (eyes closed ~20 s — not just looking down — and no typing for a minute) | Fall asleep too |
 | **Come back / wake up / type while they nap** | Keep sleeping — keyboard and mouse won't wake them. **Pat or pinch the pet** (any click on it) to wake them. This applies to every nap while the feature is on |

@@ -62,6 +62,7 @@ export const ui: Record<string, string> = {
   'Accessories ({count})': '配饰 ({count})',
   'Timing': '时间设置',
   'Slack off when you stop working for': '你停下工作多久后开始摸鱼',
+  'Boss mode: slack off even while you type when you have not looked at them (eye tracking)': '老板模式：你太久没看它们时，即使你在打字它们也会摸鱼（需眼动追踪）',
   'Slack off when you have not looked at them for': '你多久没看它们就开始摸鱼',
   'Slack off when your eyes are closed for': '你闭眼多久后开始摸鱼',
   'Nap when your eyes are closed for': '你闭眼多久后它们跟着睡',

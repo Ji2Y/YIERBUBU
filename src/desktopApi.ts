@@ -23,6 +23,8 @@ export interface CameraTiming {
   idleSeconds: number;
   /** Not looked at (eye tracking) → slack even while the owner types. */
   unwatchedSeconds: number;
+  /** Boss mode is opt-in: off, typing is always copied. */
+  bossMode: boolean;
   /** Eyes closed or covered → start slacking. */
   eyesClosedSeconds: number;
   /** Eyes closed this long (no typing for a minute) → the owner dozed off, the bears nap too. */
@@ -34,13 +36,14 @@ export interface CameraTiming {
 export const defaultCameraTiming: Readonly<CameraTiming> = {
   idleSeconds: 60,
   unwatchedSeconds: 120,
+  bossMode: false,
   eyesClosedSeconds: 3,
   dozeSeconds: 20,
   noticeSeconds: 3,
 };
 
 /** Allowed range per timing; the same limits are enforced by the desktop settings file. */
-export const cameraTimingLimits: Readonly<Record<keyof CameraTiming, readonly [number, number]>> = {
+export const cameraTimingLimits: Readonly<Record<Exclude<keyof CameraTiming, 'bossMode'>, readonly [number, number]>> = {
   idleSeconds: [5, 3600],
   unwatchedSeconds: [10, 3600],
   eyesClosedSeconds: [1, 60],
@@ -50,7 +53,8 @@ export const cameraTimingLimits: Readonly<Record<keyof CameraTiming, readonly [n
 
 export function normalizeCameraTiming(value: Partial<CameraTiming> | undefined | null): CameraTiming {
   const result = { ...defaultCameraTiming };
-  for (const key of Object.keys(cameraTimingLimits) as (keyof CameraTiming)[]) {
+  if (typeof value?.bossMode === 'boolean') result.bossMode = value.bossMode;
+  for (const key of Object.keys(cameraTimingLimits) as (keyof typeof cameraTimingLimits)[]) {
     const raw = value?.[key];
     const [min, max] = cameraTimingLimits[key];
     if (typeof raw === 'number' && Number.isInteger(raw) && raw >= min && raw <= max) result[key] = raw;

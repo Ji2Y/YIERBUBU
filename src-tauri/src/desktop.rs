@@ -124,6 +124,8 @@ pub struct CameraTiming {
     idle_seconds: u16,
     /// Owner has not looked at the pet (eye tracking) → slack even while typing.
     unwatched_seconds: u16,
+    /// Boss mode (opt-in): not looked at for `unwatched_seconds` → slack off even while typing.
+    boss_mode: bool,
     /// Owner's eyes closed or covered → start slacking.
     eyes_closed_seconds: u16,
     /// Owner's eyes closed this long (and no typing for a minute) → they dozed off: the bears nap too.
@@ -137,6 +139,7 @@ impl Default for CameraTiming {
         Self {
             idle_seconds: 60,
             unwatched_seconds: 120,
+            boss_mode: false,
             eyes_closed_seconds: 3,
             doze_seconds: 20,
             notice_seconds: 3,
@@ -3759,6 +3762,7 @@ mod tests {
         }
         .is_valid());
         assert_eq!(partial.camera_timing.doze_seconds, 20);
+        assert!(!partial.camera_timing.boss_mode, "boss mode is opt-in");
         assert!(!CameraTiming {
             doze_seconds: 4,
             ..CameraTiming::default()
