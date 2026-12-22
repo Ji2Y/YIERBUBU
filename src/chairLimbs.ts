@@ -3,7 +3,7 @@ import { mix } from './drawUtils';
 import type { ChairMotion } from './swivelChair';
 
 const scale = 0.30;
-// 和椅子的 667 原图坐标对齐，脚掌、髋和胸口共享比例。
+// Aligned with the 667 original art coordinates of the chair; the soles, hips and chest share the same proportions.
 const x = 59;
 const y = 128.1;
 const ink = '#48241c';
@@ -22,7 +22,7 @@ const forepaws = [
   { tile: 4, x: 136, y: 158, dx: -19, dy: -6, turn: 15 },
 ] as const;
 
-// 344×240 原坐姿图集单格坐标系下的 5 个纯矢量身体部件。
+// 5 pure vector body parts in the single-cell coordinate system of the 344×240 original sitting-pose atlas.
 const torsoPath = new Path2D(
   'M 86 16 C 148 14 222 23 276 42 C 314 55 327 86 325 126 '
   + 'C 323 170 296 204 252 216 C 228 221 200 218 168 208 '
@@ -65,13 +65,13 @@ const rightForepawStroke = new Path2D(
   'M 290 73 C 271 63 242 68 235 90 C 228 112 243 132 266 132 C 276 132 283 128 289 123',
 );
 
-// 与坐姿图集的上半身对齐，布布的下巴在胸口重叠处收笔。
+// Aligned with the upper body of the sitting-pose atlas; Bubu's chin ends its stroke where it overlaps the chest.
 const torsoOcclusion = new Path2D('M 82.1 133.5 C 100.1 131.4 127.1 133.8 144.2 141.6 C 151.7 145.2 156.8 152.7 156.8 163.8 L 154 186 L 72 182 L 69.8 163 C 70.4 155 68.9 147 71 143.5 C 73 137.5 76.7 135.6 82.1 133.5 Z');
 
 export function seatedWeight(chair: ChairMotion): DOMMatrix {
   const shift = chair.weightShift;
   const forward = chair.hipsForward;
-  // 臀部沿坐垫后移，后仰从坐面上的支点转动。
+  // The hips move back along the seat cushion, and the lean-back rotates about the pivot on the seat surface.
   return new DOMMatrix()
     .translate(7 * shift - 7 * forward, -1.5 * shift - 2 * forward)
     .translate(134, 190).rotate(8 * shift - 5 * forward).translate(-134, -190);
@@ -163,7 +163,7 @@ export function drawChairFeet(
     const reach = mix(pad.x + (side === 0 ? 3 : 7) * lift, contact.x, chair.tableReach);
     const height = mix(pad.y - 20 * lift, contact.y, chair.tableReach);
 
-    // 脚掌沿抬脚弧线移动，连接端一直留在臀部；脚搭上后锁在桌面坐标。
+    // The soles move along the foot-lifting arc, with the connected end always staying at the hips; once the foot is on the desk it locks in desk coordinates.
     const restX = pad.x - hip.x;
     const restY = pad.y - hip.y;
     const nextX = reach - hip.x;

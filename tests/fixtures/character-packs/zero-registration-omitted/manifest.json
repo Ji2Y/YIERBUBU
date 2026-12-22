@@ -1,0 +1,19 @@
+{
+  "apiVersion": 1,
+  "id": "example.zero.omitted",
+  "name": "Zero-registration (omitted)",
+  "version": "1.0.0",
+  "author": "YIERBUBU Examples",
+  "members": [
+    {
+      "id": "leaf",
+      "name": "Leaf",
+      "model": "characters/a.json"
+    },
+    {
+      "id": "bud",
+      "name": "Bud",
+      "model": "characters/b.json"
+    }
+  ]
+}

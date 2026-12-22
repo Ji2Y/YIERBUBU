@@ -1,5 +1,8 @@
 import './update.css';
-import { formatVersion, tauri, type UpdatePromptState } from './desktopApi';
+import { formatVersion, tauri, type PetPreferences, type UpdatePromptState } from './desktopApi';
+import { isLanguage, setLanguage, t, translatePage } from './i18n';
+
+translatePage();
 
 const versionEl = document.querySelector<HTMLParagraphElement>('#update-version')!;
 const notesEl = document.querySelector<HTMLDivElement>('#update-notes')!;
@@ -18,21 +21,33 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// What is on screen, kept so it can be re-rendered when the language changes.
+let lastState: UpdatePromptState | null = null;
+let fixedError: string | null = null;
+
+function showFixedError(message: string): void {
+  fixedError = message;
+  errorEl.textContent = t(message);
+  errorEl.hidden = false;
+}
+
 function render(state: UpdatePromptState): void {
+  lastState = state;
+  fixedError = null;
   versionEl.textContent = `${formatVersion(state.currentVersion)} → ${formatVersion(state.version)}`;
   const notes = state.notes.trim();
-  notesEl.textContent = notes.length > 0 ? notes : '本次更新包含功能优化与问题修复。';
+  notesEl.textContent = notes.length > 0 ? notes : t('This update includes improvements and bug fixes.');
 
   const busy = state.phase === 'downloading' || state.phase === 'installing';
   ignoreVersionBtn.hidden = !state.allowIgnoreVersion;
   ignoreVersionBtn.disabled = busy;
   ignoreBtn.disabled = busy;
   updateBtn.disabled = busy;
-  updateBtn.textContent = state.phase === 'error' ? '重试更新' : '更新';
+  updateBtn.textContent = t(state.phase === 'error' ? 'Retry Update' : 'Update');
 
   if (state.phase === 'downloading') {
     progressBox.hidden = false;
-    progressLabel.textContent = '正在下载更新…';
+    progressLabel.textContent = t('Downloading update…');
     if (state.total && state.total > 0) {
       const ratio = Math.min(100, Math.round((state.downloaded / state.total) * 100));
       progressBar.max = 100;
@@ -44,8 +59,8 @@ function render(state: UpdatePromptState): void {
     }
   } else if (state.phase === 'installing') {
     progressBox.hidden = false;
-    progressLabel.textContent = '正在校验并安装更新…';
-    progressDetail.textContent = '即将自动重启';
+    progressLabel.textContent = t('Verifying and installing update…');
+    progressDetail.textContent = t('Restarting automatically soon');
     progressBar.max = 100;
     progressBar.value = 100;
   } else {
@@ -64,17 +79,24 @@ function render(state: UpdatePromptState): void {
 
 async function init(): Promise<void> {
   if (!tauri) {
-    errorEl.textContent = '请从桌宠打开更新窗口。';
-    errorEl.hidden = false;
+    showFixedError('Open the update window from the pet.');
     ignoreBtn.disabled = true;
     updateBtn.disabled = true;
     return;
   }
 
-  void tauri.window
-    .getCurrentWindow()
+  const currentWindow = tauri.window.getCurrentWindow();
+  void currentWindow
     .listen<UpdatePromptState>('update-state', ({ payload }) => {
       render(payload);
+    })
+    .catch(console.error);
+  void currentWindow
+    .listen<PetPreferences>('pet-preferences', ({ payload }) => {
+      if (!isLanguage(payload.language) || !setLanguage(payload.language)) return;
+      translatePage();
+      if (lastState) render(lastState);
+      else if (fixedError) showFixedError(fixedError);
     })
     .catch(console.error);
 
@@ -87,8 +109,7 @@ async function init(): Promise<void> {
     }
   } catch (error) {
     console.error('failed to load update state', error);
-    errorEl.textContent = '读取更新信息失败，请关闭后重试。';
-    errorEl.hidden = false;
+    showFixedError('Failed to read update info. Close this window and try again.');
   }
 }
 

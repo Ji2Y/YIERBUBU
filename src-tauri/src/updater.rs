@@ -8,6 +8,7 @@ use tauri::{async_runtime, AppHandle, Emitter, Manager, State, Url, WebviewWindo
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::desktop::{self, Desktop, UpdateMode};
+use crate::i18n::tr;
 
 pub const GITCODE_MANIFEST_URL: &str =
     "https://raw.gitcode.com/RedIce007/YIERBUBU/raw/main/updater/latest-gitcode.json";
@@ -17,7 +18,6 @@ pub const GITHUB_MANIFEST_URL: &str =
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTO_CHECK_DELAY: Duration = Duration::from_secs(3);
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(60);
-const CHECK_FAILED_MESSAGE: &str = "检查更新失败，请检查网络后重试";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UpdateSource {
@@ -148,7 +148,7 @@ async fn check_with_fallback(app: &AppHandle) -> Result<Option<(UpdateSource, Up
                 Ok(None) => Ok(None),
                 Err(github_error) => {
                     eprintln!("{github_error}");
-                    Err(CHECK_FAILED_MESSAGE.into())
+                    Err(tr("Update check failed. Check your network and try again").into())
                 }
             }
         }
@@ -177,7 +177,9 @@ fn show_update_window(app: &AppHandle) -> tauri::Result<()> {
         .iter()
         .find(|window| window.label == "update")
         .expect("desktop update window is configured");
-    let window = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    let window = WebviewWindowBuilder::from_config(app, config)?
+        .title(tr("Yier & Bubu · Update Available"))
+        .build()?;
     window.show()?;
     window.set_focus()
 }
@@ -308,7 +310,7 @@ pub fn get_update_state(manager: State<'_, UpdaterManager>) -> Option<UpdateProm
 #[tauri::command]
 pub fn dismiss_update(app: AppHandle, manager: State<'_, UpdaterManager>) -> Result<(), String> {
     if manager.is_busy() {
-        return Err("正在安装更新，请稍候".into());
+        return Err(tr("Installing update. Please wait").into());
     }
     *manager.pending.lock().unwrap() = None;
     close_update_window(&app);
@@ -322,7 +324,7 @@ pub fn ignore_current_update_version(
     manager: State<'_, UpdaterManager>,
 ) -> Result<(), String> {
     if manager.is_busy() {
-        return Err("正在安装更新，请稍候".into());
+        return Err(tr("Installing update. Please wait").into());
     }
     let version = {
         let pending = manager.pending.lock().unwrap();
@@ -331,7 +333,7 @@ pub fn ignore_current_update_version(
             return Ok(());
         };
         if !entry.prompt.allow_ignore_version {
-            return Err("当前弹窗不支持忽略版本".into());
+            return Err(tr("This dialog does not support skipping a version").into());
         }
         normalize_version(&entry.prompt.version).to_string()
     };
@@ -466,7 +468,7 @@ pub async fn install_pending_update(app: AppHandle) -> Result<(), String> {
         let manager = app.state::<UpdaterManager>();
         let mut pending = manager.pending.lock().unwrap();
         let Some(entry) = pending.as_mut() else {
-            return Err("没有可安装的更新".into());
+            return Err(tr("No update available to install").into());
         };
         if matches!(
             entry.prompt.phase,
@@ -491,7 +493,8 @@ pub async fn install_pending_update(app: AppHandle) -> Result<(), String> {
         Ok(result) => result,
         Err(error) => {
             eprintln!("Update download failed: {error}");
-            let message = "下载更新失败，请检查网络后重试。".to_string();
+            let message =
+                tr("Update download failed. Check your network and try again.").to_string();
             update_prompt_phase(&app, UpdatePhase::Error, None, None, Some(message.clone()));
             return Err(message);
         }
@@ -517,9 +520,9 @@ pub async fn install_pending_update(app: AppHandle) -> Result<(), String> {
                 UpdatePhase::Error,
                 None,
                 None,
-                Some("安装更新失败，请重试。".into()),
+                Some(tr("Update installation failed. Please try again.").into()),
             );
-            Err("安装更新失败，请重试。".into())
+            Err(tr("Update installation failed. Please try again.").into())
         }
     }
 }

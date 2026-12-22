@@ -1,6 +1,23 @@
 {
-  "version": "0.1.0",
-  "notes": "",
-  "pub_date": "2026-12-09T08:00:00Z",
-  "platforms": {}
+  "version": "0.2.0",
+  "notes": "- Added drag-to-pinch-face, three-button mouse effects, and 7 new actions. The pet's right-click menu can hand over to the other character, and you can trigger actions from the Eat, Drink, and Do submenus.\r\n- Rest reminders support a custom interval and trigger conditions. When it's time, the pet rubs its face to remind you, and clicking the bubble starts a stretch together.\r\n- Keyboard layouts of 87 / 98 / 104 / 108 keys are available, and the keyboard and mouse can be swapped. The pet supports opacity adjustment, launch at login, and single-instance mode. Click-through remembers its on/off state and lowers the pet's opacity when the pointer passes over it.\r\n- macOS now supports global keyboard and mouse sync, menu bar and Dock actions, display above full-screen apps, and a universal DMG build. Ubuntu adds X11 global keyboard and mouse input, a tray icon, and .deb packaging.\r\n- Windows game mode supports restarting as administrator and launching at login through Task Scheduler. Background keyboard and mouse response and always-on-top behavior on Windows are more stable, and the pet window is hidden from the taskbar. Game mode now starts with a delay after login, Task Scheduler restarts it if startup fails, and the old task is migrated during upgrade.\r\n- Windows, macOS, and Linux all support manual in-app update checks and an automatic check at startup. Checking and downloading prefer GitCode and fall back to GitHub.\r\n- Slacking off, face pinching, makeup, whistling, stretching, and more now use Canvas 2D vector drawing. Windows and macOS create the pet menu window on demand, and Windows pauses WebView2 for hidden windows.\r\n- The Windows installer detects an earlier install folder and upgrades in place by default.\r\n- Ubuntu: fixed the pet not showing under Xorg, as well as missing face rendering and misdisplayed Settings checkboxes in some environments.",
+  "pub_date": "2026-12-11T06:51:30.373Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSU3UySnlqN1dNWGRoVnZKZ3UzVkRjYjFaNTZNQ1VLU3JUeTZZeWJkeTUzenlKVnJqa21hbWpXb0s5V0tWeEg4VVhySVR2aTA4SXdYWWlxNzhlS3dDWU9EK1J0U1Y4Z2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTcxODI4CWZpbGU6WUlFUkJVQlVfMC4yLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4wClZTSGx3aXdSRW0rQjZTSFBqb1UvQTNuaFhHd1Z0aEJzanVIMnJBUHVTd0poYml6cmhBWnpsRTVMTVF6TU1MRDVaY0hucVlWQVVpVWpQWDNrQWJZQkRRPT0K",
+      "url": "https://gitcode.com/api/v5/repos/RedIce007/YIERBUBU/releases/v0.2.0/attach_files/YIERBUBU_0.2.0_x64-setup.exe/download"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSU3UySnlqN1dNWFdaQ2RITVljMHdvaW8xZFlKZVhoZkFhZzRrUFZmS3BzVjFXWHRzMlUrTDlRcU5mckNndlhhdS85SitxNVZqVTY3K3h3RzVYeGZiejNoWmJKMy9nZ3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTExMTc3CWZpbGU6WUlFUkJVQlUuYXBwLnRhci5negl2ZXJzaW9uOjAuMi4wClI5cTdneVAyOWxYRDI2VWh0cGVhWFFCTUkyWDVOVk5jdnREU1M5SHkxcVlPTGtWUHVxTllvQWVlTk1WenRVSHRyRU9GeFc4cis2dGFITUpuUEVzNkF3PT0K",
+      "url": "https://gitcode.com/api/v5/repos/RedIce007/YIERBUBU/releases/v0.2.0/attach_files/YIERBUBU_0.2.0_universal.app.tar.gz/download"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSU3UySnlqN1dNWFdaQ2RITVljMHdvaW8xZFlKZVhoZkFhZzRrUFZmS3BzVjFXWHRzMlUrTDlRcU5mckNndlhhdS85SitxNVZqVTY3K3h3RzVYeGZiejNoWmJKMy9nZ3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTExMTc3CWZpbGU6WUlFUkJVQlUuYXBwLnRhci5negl2ZXJzaW9uOjAuMi4wClI5cTdneVAyOWxYRDI2VWh0cGVhWFFCTUkyWDVOVk5jdnREU1M5SHkxcVlPTGtWUHVxTllvQWVlTk1WenRVSHRyRU9GeFc4cis2dGFITUpuUEVzNkF3PT0K",
+      "url": "https://gitcode.com/api/v5/repos/RedIce007/YIERBUBU/releases/v0.2.0/attach_files/YIERBUBU_0.2.0_universal.app.tar.gz/download"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSU3UySnlqN1dNWFZXaVVLN2d3cnN6UCtwN09ZTy8vT2pUVUxmcU9LTmlGK3ExRFVvYW83a0FFd3BiUll6SUJQWlVLZlJUa05sZHlUYWtEMVNwNXJaSmpreGkzSHpSZndNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTQ5ODA1CWZpbGU6WUlFUkJVQlVfMC4yLjBfYW1kNjQuZGViCXZlcnNpb246MC4yLjAKdWhDbEFzRWg0Y2d6OVVNNkhNb1BxeUh4SUtUTUhDZndsM05oMmNlTUQzaEwyN0V4UXdSc3BmT1BtYVBMazhaRldhdGViRjI5ZHJabTVuSU1kR25WRHc9PQo=",
+      "url": "https://gitcode.com/api/v5/repos/RedIce007/YIERBUBU/releases/v0.2.0/attach_files/YIERBUBU_0.2.0_amd64.deb/download"
+    }
+  }
 }

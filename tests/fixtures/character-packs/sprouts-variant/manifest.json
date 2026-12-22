@@ -1,0 +1,128 @@
+{
+  "apiVersion": 1,
+  "id": "example.sprouts.variant",
+  "name": "Autumn Variant",
+  "version": "1.0.0",
+  "author": "YIERBUBU Examples",
+  "members": [
+    {
+      "id": "autumn_leaf",
+      "name": "Autumn Leaf",
+      "model": "characters/a.json",
+      "actions": [
+        {
+          "id": "pull_tail",
+          "label": "Pull tail",
+          "triggers": [
+            {
+              "type": "pointer",
+              "area": "tail_tip",
+              "gesture": "drag"
+            }
+          ],
+          "behavior": {
+            "bindings": [
+              {
+                "input": "drag.dx",
+                "range": [
+                  -35,
+                  0
+                ],
+                "target": "tail.scaleX",
+                "values": [
+                  1.4,
+                  1
+                ]
+              },
+              {
+                "input": "drag.dy",
+                "range": [
+                  -25,
+                  25
+                ],
+                "target": "tail.rotationDeg",
+                "values": [
+                  -20,
+                  20
+                ]
+              }
+            ],
+            "release": {
+              "durationMs": 200,
+              "easing": "easeOut"
+            }
+          }
+        },
+        {
+          "id": "wiggle_sprout",
+          "label": "Sway sprout",
+          "triggers": [
+            {
+              "type": "idle",
+              "afterMs": 30000,
+              "priority": 1,
+              "loop": true
+            }
+          ],
+          "behavior": {
+            "target": "sprout.rotationDeg",
+            "keyframes": [
+              [
+                0,
+                0
+              ],
+              [
+                400,
+                -14
+              ],
+              [
+                800,
+                14
+              ],
+              [
+                1200,
+                0
+              ]
+            ],
+            "loop": true
+          }
+        },
+        {
+          "id": "twinkle_ear",
+          "label": "Quiver ear tip",
+          "triggers": [
+            {
+              "type": "random",
+              "intervalMs": 10000,
+              "chance": 0.4,
+              "weight": 2,
+              "cooldownMs": 20000
+            }
+          ],
+          "behavior": {
+            "target": "ear.rotationDeg",
+            "keyframes": [
+              [
+                0,
+                0
+              ],
+              [
+                90,
+                15
+              ],
+              [
+                180,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "winter_bud",
+      "name": "Winter Bud",
+      "model": "characters/b.json"
+    }
+  ]
+}

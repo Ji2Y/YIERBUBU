@@ -1,6 +1,6 @@
 import { clamp, mix, oval, smoothStep } from './drawUtils';
 
-// 640.gif 的眼口与 641.gif 的音符节奏，全部以纯矢量路径实时绘制。
+// The eyes and mouth of 640.gif and the note rhythm of 641.gif, all drawn in real time as pure vector paths.
 const frameMs = 80;
 const relaxMs = 330;
 const wakeMs = 260;
@@ -27,7 +27,7 @@ const closedBlinkFrames = new Set([11, 32]);
 
 const whistleMouthPath = new Path2D('M 3.2 -7.0 C -2.2 -7.4 -2.8 -1.8 0.2 -0.2 C -3.0 1.4 -2.4 7.4 3.2 7.2');
 
-// 5 个依次飘出的金色八分音符（272×330 原图集坐标系，1:1 对齐旧坐标与节奏，28–29 帧自然留白）。
+// 5 golden eighth notes floating out in sequence (272×330 original atlas coordinate system, aligned 1:1 with the old coordinates and rhythm, frames 28–29 left naturally blank).
 interface NoteTrack {
   start: number;
   startX: number;
@@ -188,7 +188,7 @@ function drawEighthNote(ctx: CanvasRenderingContext2D, tailProgress: number): vo
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 饱满微斜的符头
+  // Full, slightly slanted note head
   ctx.save();
   ctx.translate(-10.5, 17.5);
   ctx.rotate(-0.18);
@@ -197,7 +197,7 @@ function drawEighthNote(ctx: CanvasRenderingContext2D, tailProgress: number): vo
   ctx.fill();
   ctx.restore();
 
-  // 略向右倾的符干与小弯符尾
+  // Stem slanting slightly to the right with a small curved flag
   ctx.beginPath();
   ctx.moveTo(0.2, 16.5);
   ctx.lineTo(5.2, -26.5);
@@ -210,7 +210,7 @@ function drawEighthNote(ctx: CanvasRenderingContext2D, tailProgress: number): vo
   ctx.lineWidth = 6.8;
   ctx.stroke();
 
-  // 补实符干与符尾转角，还原手绘厚实感
+  // Fill in the corners where the stem and flag meet, to restore the thick hand-drawn feel
   ctx.beginPath();
   ctx.moveTo(2.4, -27.5);
   ctx.lineTo(8.8, -26.5);
@@ -219,7 +219,7 @@ function drawEighthNote(ctx: CanvasRenderingContext2D, tailProgress: number): vo
   ctx.closePath();
   ctx.fill();
 
-  // 音符刚吹出时的金色小尾巴（随飘起迅速收短消失）
+  // Small golden tail just after a note is blown out (shortens quickly and vanishes as it floats up)
   if (tailProgress > 0.02) {
     const startX = 11.5;
     const startY = 26.5;
@@ -259,7 +259,7 @@ export function drawWhistleNotes(ctx: CanvasRenderingContext2D, pose: WhistlePos
     const alpha = baseAlpha * fadeIn * fadeOut;
     if (alpha <= 0.01) continue;
 
-    // 前 2.2 帧伸展小尾巴，2.2–3.8 帧快速收回
+    // Stretch the small tail for the first 2.2 frames, then retract quickly over 2.2–3.8 frames
     const tailProgress = age < 3.8
       ? smoothStep(age / 1.1) * (1 - smoothStep((age - 2.0) / 1.8))
       : 0;

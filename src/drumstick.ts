@@ -4,7 +4,7 @@ import {
 } from './drawUtils';
 
 export const drumstickEnterMs = 1_350;
-const drumstickCycleMs = 320; // 还原 680.gif 4 帧 × 80ms 咀嚼节拍
+const drumstickCycleMs = 320; // Restores the chewing beat of 680.gif: 4 frames × 80ms
 const drumstickCycles = 13;
 const drumstickExitMs = 780;
 export const drumstickDurationMs = drumstickEnterMs + drumstickCycleMs * drumstickCycles;
@@ -41,7 +41,7 @@ const meatShade = '#d88a37';
 const boneFill = '#ecebe6';
 const boneShade = '#d5d0c8';
 
-// 炸鸡腿局部静态路径（以鸡腿中心为原点，已水平镜像适配朝左桌宠）
+// Static local path of the fried drumstick (origin at the drumstick center, already horizontally mirrored for the left-facing pet)
 const meatWholePath = new Path2D(`
   M -8.6 -13.6
   C -14.6 -11.8 -17.4 -4.6 -14.4 2.2
@@ -102,7 +102,7 @@ const boneHatchPath = new Path2D(`
   M 5.8 14.6 L 7.3 14.0
 `);
 
-// 按 680.gif 镜像提取的 4 帧 3 颗面包糠碎屑坐标（位于 headTransform 局部坐标系）
+// Coordinates of 3 breadcrumb crumbs per frame for the 4 frames extracted by mirroring 680.gif (in the headTransform local coordinate system)
 const crumbFrames: readonly (readonly [number, number, number][])[] = [
   [[94.0, 118.8, 1.55], [101.8, 125.0, 1.45], [125.2, 121.2, 1.45]],
   [[92.8, 120.6, 1.50], [101.0, 126.4, 1.45], [127.0, 122.8, 1.40]],
@@ -116,7 +116,7 @@ export function drumstickPoseAt(elapsedMs: number): DrumstickPose {
     const armReach = easeInOutCubic(p / 0.32);
     const drumLift = easeOutCubic((p - 0.04) / 0.30);
 
-    // 进场过渡：双爪捧起完整鸡腿 → 举到嘴边大口咬出缺口 → 落回胸前进入咀嚼循环
+    // Entrance transition: both paws hold up the whole drumstick -> lift it to the mouth and take a big bite -> lower it back to the chest and enter the chewing loop
     const biteLift = bell(p, 0.30, 0.56, 0.88);
     const biteOpen = bell(p, 0.34, 0.54, 0.72);
     const bitten = p >= 0.58;
@@ -391,7 +391,7 @@ export function drawDrumstickOverlay(
   headTransform: DOMMatrix,
   bearToScene: DOMMatrix,
 ): void {
-  // 嘴型与碎屑先绘在头部层，鸡腿与双爪绘制在前方，送鸡腿上举啃咬时鸡腿自然遮住张开的嘴。
+  // Mouth shape and crumbs are drawn on the head layer first; the drumstick and paws are drawn in front, so when the drumstick is lifted to bite, it naturally covers the open mouth.
   ctx.save();
   ctx.transform(bearToScene.a, bearToScene.b, bearToScene.c, bearToScene.d, bearToScene.e, bearToScene.f);
   ctx.transform(headTransform.a, headTransform.b, headTransform.c, headTransform.d, headTransform.e, headTransform.f);
@@ -418,7 +418,7 @@ export function drawDrumstickOverlay(
     drawDrumstickProp(ctx, drumX, drumY, pose.drumTilt, pose.bitten, smoothStep(lift / 0.28));
   }
 
-  // 左爪自然斜向上捧鸡腿中腹肉块，右爪从右下方带斜角柔和握住下方鸡腿骨柄
+  // The left paw naturally holds the meaty middle of the drumstick, angled upward; the right paw softly grips the bone handle below from the lower right at an angle
   drawChubbyBearArm(
     ctx, fur,
     mix(74.0, 77.5, lift), mix(180.0, 165.5, lift),

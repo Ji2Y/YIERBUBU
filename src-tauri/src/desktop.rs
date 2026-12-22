@@ -1,8 +1,8 @@
-use std::{fs, io, path::PathBuf, sync::Mutex, time::Duration};
+use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Mutex, time::Duration};
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     OnceLock,
 };
 
@@ -22,6 +22,14 @@ use tauri::menu::SubmenuBuilder;
 #[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::character_packs::{
+    picker,
+    store::CharacterPackStore,
+    validator::{is_valid_member_id, is_valid_pack_id},
+    CharacterSelection, MenuActionSummary, PackError, PackSummary, ValidatedPackPayload,
+    BUILTIN_MEMBER_BUBU, BUILTIN_MEMBER_YIER, BUILTIN_PACK_ID,
+};
+use crate::i18n::{tr, trf};
 #[cfg(target_os = "macos")]
 use crate::pet_input::macos::{self, InputStatus};
 
@@ -51,6 +59,24 @@ impl Character {
             Self::布布 => Self::一二,
         }
     }
+
+    fn to_selection(self) -> CharacterSelection {
+        match self {
+            Self::一二 => CharacterSelection::builtin_yier(),
+            Self::布布 => CharacterSelection::builtin_bubu(),
+        }
+    }
+
+    fn from_selection(selection: &CharacterSelection) -> Option<Self> {
+        if selection.pack_id != BUILTIN_PACK_ID {
+            return None;
+        }
+        match selection.member_id.as_str() {
+            BUILTIN_MEMBER_YIER => Some(Self::一二),
+            BUILTIN_MEMBER_BUBU => Some(Self::布布),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -74,7 +100,105 @@ pub enum UpdateMode {
     Auto,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum RestReminderCondition {
+    #[default]
+    NoFishing,
+    Interval,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RestReminder {
+    enabled: bool,
+    minutes: u16,
+    condition: RestReminderCondition,
+}
+
+/// How quickly the bears react to what the camera sees, in seconds.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CameraTiming {
+    /// Owner at the desk but not typing → start slacking.
+    idle_seconds: u16,
+    /// Owner has not looked at the pet (eye tracking) → slack even while typing.
+    unwatched_seconds: u16,
+    /// Boss mode (opt-in): not looked at for `unwatched_seconds` → slack off even while typing.
+    boss_mode: bool,
+    /// Owner's eyes closed or covered → start slacking.
+    eyes_closed_seconds: u16,
+    /// Owner's eyes closed this long (and no typing for a minute) → they dozed off: the bears nap too.
+    doze_seconds: u16,
+    /// Owner back / looking again → get caught after this long.
+    notice_seconds: u16,
+}
+
+impl Default for CameraTiming {
+    fn default() -> Self {
+        Self {
+            idle_seconds: 60,
+            unwatched_seconds: 120,
+            boss_mode: false,
+            eyes_closed_seconds: 3,
+            doze_seconds: 20,
+            notice_seconds: 3,
+        }
+    }
+}
+
+impl CameraTiming {
+    fn is_valid(&self) -> bool {
+        (5..=3600).contains(&self.idle_seconds)
+            && (10..=3600).contains(&self.unwatched_seconds)
+            && (1..=60).contains(&self.eyes_closed_seconds)
+            && (5..=600).contains(&self.doze_seconds)
+            && self.notice_seconds <= 60
+    }
+}
+
+impl Default for RestReminder {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            minutes: 30,
+            condition: RestReminderCondition::NoFishing,
+        }
+    }
+}
+
+const BUILTIN_AIRPODS_MAX_ID: &str = "airpodsMax";
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAccessoryState {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessoryPreferenceChange {
+    pub accessory_id: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
+}
+
+fn accessory_storage_key(selection: &CharacterSelection, accessory_id: &str) -> String {
+    if selection.is_builtin() {
+        format!("builtin:{accessory_id}")
+    } else {
+        format!("{}:{}:{accessory_id}", selection.pack_id, selection.member_id)
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Preferences {
     character: Character,
@@ -82,9 +206,18 @@ struct Preferences {
     opacity: u16,
     always_on_top: bool,
     key_projection: bool,
+    headphones: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    accessories: BTreeMap<String, SavedAccessoryState>,
     devices_face_pet: bool,
     keyboard_layout: KeyboardLayout,
     update_mode: UpdateMode,
+    rest_reminder: RestReminder,
+    camera_presence: bool,
+    camera_timing: CameraTiming,
+    /// `None` until chosen: the app then follows the system language (decided by the pet window on first run).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<crate::i18n::Language>,
 }
 
 impl Default for Preferences {
@@ -95,14 +228,20 @@ impl Default for Preferences {
             opacity: 100,
             always_on_top: true,
             key_projection: false,
+            headphones: false,
+            accessories: BTreeMap::new(),
             devices_face_pet: false,
             keyboard_layout: KeyboardLayout::default(),
             update_mode: UpdateMode::Manual,
+            rest_reminder: RestReminder::default(),
+            camera_presence: false,
+            camera_timing: CameraTiming::default(),
+            language: None,
         }
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum PreferenceChange {
     Character(Character),
@@ -110,9 +249,14 @@ pub enum PreferenceChange {
     Opacity(u16),
     AlwaysOnTop(bool),
     KeyProjection(bool),
+    Accessory(AccessoryPreferenceChange),
     DevicesFacePet(bool),
     KeyboardLayout(KeyboardLayout),
     UpdateMode(UpdateMode),
+    RestReminder(RestReminder),
+    CameraPresence(bool),
+    CameraTiming(CameraTiming),
+    Language(crate::i18n::Language),
     #[cfg(target_os = "macos")]
     OverFullscreen(bool),
 }
@@ -121,12 +265,67 @@ pub enum PreferenceChange {
 struct Position {
     x: i32,
     y: i32,
+    // Tao reports physical pixels in the *window's* backing scale.
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    scale: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum RawSelectionField {
+    #[default]
+    Absent,
+    Valid(CharacterSelection),
+    Malformed,
+}
+
+impl RawSelectionField {
+    fn as_selection(&self) -> Option<&CharacterSelection> {
+        match self {
+            Self::Valid(sel) => Some(sel),
+            Self::Absent | Self::Malformed => None,
+        }
+    }
+
+    fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+}
+
+impl Serialize for RawSelectionField {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Valid(sel) => sel.serialize(serializer),
+            Self::Absent | Self::Malformed => serializer.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RawSelectionField {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = serde_json::Value::deserialize(deserializer)?;
+        if raw.is_null() {
+            return Ok(Self::Absent);
+        }
+        match serde_json::from_value::<CharacterSelection>(raw) {
+            Ok(sel) if is_valid_pack_id(&sel.pack_id) && is_valid_member_id(&sel.member_id) => {
+                Ok(Self::Valid(sel))
+            }
+            _ => Ok(Self::Malformed),
+        }
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct SavedSettings {
     preferences: Preferences,
+    #[serde(
+        default,
+        rename = "characterSelection",
+        skip_serializing_if = "RawSelectionField::is_absent"
+    )]
+    character_selection: RawSelectionField,
     position: Option<Position>,
     click_through: bool,
     ignored_update_version: Option<String>,
@@ -134,6 +333,107 @@ struct SavedSettings {
     macos_input_paused: bool,
     #[cfg(target_os = "macos")]
     macos_over_fullscreen: bool,
+}
+
+struct SelectionResolution {
+    fallback_reason: Option<String>,
+    repaired: bool,
+}
+
+fn effective_saved_selection(saved: &SavedSettings) -> CharacterSelection {
+    saved
+        .character_selection
+        .as_selection()
+        .cloned()
+        .unwrap_or_else(|| saved.preferences.character.to_selection())
+}
+
+fn resolve_saved_selection(
+    saved: &mut SavedSettings,
+    store: &CharacterPackStore,
+) -> SelectionResolution {
+    let fallback = saved.preferences.character.to_selection();
+    match &saved.character_selection {
+        RawSelectionField::Absent => SelectionResolution {
+            fallback_reason: None,
+            repaired: false,
+        },
+        RawSelectionField::Malformed => {
+            saved.character_selection = RawSelectionField::Valid(fallback);
+            SelectionResolution {
+                fallback_reason: Some(
+                    tr("Saved character selection is malformed; restored the built-in character")
+                        .into(),
+                ),
+                repaired: true,
+            }
+        }
+        RawSelectionField::Valid(sel) => {
+            if let Some(legacy) = Character::from_selection(sel) {
+                saved.preferences.character = legacy;
+                return SelectionResolution {
+                    fallback_reason: None,
+                    repaired: false,
+                };
+            }
+            if sel.is_builtin() {
+                let bad_member = sel.member_id.clone();
+                saved.character_selection = RawSelectionField::Valid(fallback);
+                return SelectionResolution {
+                    fallback_reason: Some(trf(
+                        "Built-in character member \"{bad_member}\" is invalid; restored the default built-in character",
+                        &[("bad_member", &bad_member)],
+                    )),
+                    repaired: true,
+                };
+            }
+            match store.load_pack_data(&sel.pack_id) {
+                Ok(payload) => {
+                    let member_exists = payload
+                        .summary
+                        .members
+                        .iter()
+                        .any(|m| m.id == sel.member_id);
+                    if member_exists {
+                        SelectionResolution {
+                            fallback_reason: None,
+                            repaired: false,
+                        }
+                    } else {
+                        let bad_member = sel.member_id.clone();
+                        let bad_pack = sel.pack_id.clone();
+                        saved.character_selection = RawSelectionField::Valid(fallback);
+                        SelectionResolution {
+                            fallback_reason: Some(trf(
+                                "Member \"{bad_member}\" not found in character pack \"{bad_pack}\"; restored the built-in character",
+                                &[("bad_member", &bad_member), ("bad_pack", &bad_pack)],
+                            )),
+                            repaired: true,
+                        }
+                    }
+                }
+                Err(err) => {
+                    let bad_pack = sel.pack_id.clone();
+                    saved.character_selection = RawSelectionField::Valid(fallback);
+                    let reason = if err.code == "ERR_PACK_NOT_FOUND" {
+                        trf(
+                            "Character pack \"{bad_pack}\" was removed; restored the built-in character",
+                            &[("bad_pack", &bad_pack)],
+                        )
+                    } else {
+                        trf(
+                            "Character pack \"{bad_pack}\" is corrupted or incompatible ({code}); restored the built-in character",
+                            &[("bad_pack", &bad_pack), ("code", &err.code)],
+                        )
+                    };
+                    SelectionResolution {
+                        fallback_reason: Some(reason),
+                        repaired: true,
+                    }
+                }
+            }
+        }
+    }
 }
 
 struct SettingsFile {
@@ -162,6 +462,10 @@ impl SettingsFile {
         if !OPACITY_RANGE.contains(&saved.preferences.opacity) {
             saved.preferences.opacity = 100;
         }
+        if saved.preferences.rest_reminder.minutes == 0 {
+            saved.preferences.rest_reminder.minutes = RestReminder::default().minutes;
+        }
+        crate::i18n::set_language(saved.preferences.language.unwrap_or_default());
         Self {
             path,
             saved,
@@ -181,8 +485,44 @@ impl SettingsFile {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Clone, Copy)]
+struct PetMenuAnchor {
+    anchor_x: f64,
+    anchor_y: f64,
+    area: Option<(f64, f64, f64, f64)>,
+    #[cfg(windows)]
+    min_ratio: f64,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl PetMenuAnchor {
+    fn place(
+        self,
+        width: f64,
+        height: f64,
+        root_width: f64,
+        fallback_expand: bool,
+    ) -> (f64, f64, bool) {
+        if let Some((start_x, start_y, span_w, span_h)) = self.area {
+            let (left, expand_left) =
+                place_menu_horizontal(self.anchor_x, width, root_width, start_x, span_w);
+            let top = fit_menu_axis(self.anchor_y, height, start_y, span_h);
+            (left, top, expand_left)
+        } else {
+            (self.anchor_x, self.anchor_y, fallback_expand)
+        }
+    }
+}
+
 pub struct Desktop {
     file: Mutex<SettingsFile>,
+    pack_store: CharacterPackStore,
+    selection_version: AtomicU64,
+    request_seq: AtomicU64,
+    pending_selection: Mutex<Option<CharacterActivationRequest>>,
+    selection_fallback_reason: Mutex<Option<String>>,
+    exit_notify: std::sync::Arc<tokio::sync::Notify>,
     base_size: LogicalSize<f64>,
     settings_window: Mutex<()>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -200,11 +540,15 @@ pub struct Desktop {
     #[cfg(any(windows, target_os = "macos"))]
     pet_menu_window: Mutex<()>,
     #[cfg(any(windows, target_os = "macos"))]
+    pet_menu_anchor: Mutex<Option<PetMenuAnchor>>,
+    #[cfg(any(windows, target_os = "macos"))]
+    pet_menu_layout_seq: AtomicU64,
+    #[cfg(any(windows, target_os = "macos"))]
     pet_menu_expand_left: AtomicBool,
     #[cfg(any(windows, target_os = "macos"))]
     pet_menu_focused: AtomicBool,
     #[cfg(target_os = "linux")]
-    context_menu: OnceLock<ContextMenu>,
+    context_menu: Mutex<Option<ContextMenu>>,
     #[cfg(windows)]
     always_on_top: AtomicBool,
     #[cfg(windows)]
@@ -265,29 +609,65 @@ impl Desktop {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn switch_character_label(character: Character) -> &'static str {
+/// The built-in character's display name in the current language (the enum keeps the
+/// persisted Chinese ids).
+fn builtin_display_name(character: Character) -> &'static str {
     match character {
-        Character::一二 => "让布布交班",
-        Character::布布 => "让一二交班",
+        Character::一二 => tr("Yier"),
+        Character::布布 => tr("Bubu"),
     }
 }
 
-#[cfg(target_os = "linux")]
+fn hand_over_label(partner_name: &str) -> String {
+    trf("Hand Over to {name}", &[("name", &partner_name)])
+}
+
+fn switch_character_label(character: Character) -> String {
+    hand_over_label(builtin_display_name(character.other()))
+}
+
 fn exclusive_interact_label(character: Character) -> &'static str {
     match character {
-        Character::一二 => "补妆",
-        Character::布布 => "抠鼻屎",
+        Character::一二 => tr("Touch Up Makeup"),
+        Character::布布 => tr("Pick Nose"),
     }
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn click_through_label(enabled: bool) -> &'static str {
     if enabled {
-        "关闭鼠标穿透"
+        tr("Disable Click-Through")
     } else {
-        "开启鼠标穿透"
+        tr("Enable Click-Through")
     }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn visibility_label(visible: bool) -> &'static str {
+    if visible {
+        tr("Hide Pet")
+    } else {
+        tr("Show Pet")
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn pause_label(paused: bool) -> &'static str {
+    if paused {
+        tr("Resume Input Response")
+    } else {
+        tr("Pause Input Response")
+    }
+}
+
+/// Window titles in the current language (the config titles are the English ones).
+fn window_title(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "settings" => tr("Yier & Bubu · Settings"),
+        "update" => tr("Yier & Bubu · Update Available"),
+        "pet-menu" => tr("Pet Menu"),
+        _ => return None,
+    })
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -310,6 +690,10 @@ pub struct AutostartState {
 pub struct PetSettings {
     app_version: String,
     preferences: Preferences,
+    character_selection: CharacterSelection,
+    selection_version: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection_fallback_reason: Option<String>,
     input_enabled: bool,
     autostart: bool,
     #[cfg(windows)]
@@ -318,6 +702,8 @@ pub struct PetSettings {
     pass_through_cursor: Option<PassThroughCursor>,
     #[cfg(windows)]
     game_mode: bool,
+    #[cfg(target_os = "macos")]
+    low_power_mode: bool,
     #[cfg(target_os = "macos")]
     macos_input: InputStatus,
     #[cfg(target_os = "macos")]
@@ -341,9 +727,18 @@ pub fn get_pet_settings(app: AppHandle, desktop: State<'_, Desktop>) -> PetSetti
     };
     #[cfg(target_os = "macos")]
     let over_fullscreen = desktop.file.lock().unwrap().saved.macos_over_fullscreen;
+    let (preferences, character_selection, selection_version) = {
+        let file = desktop.file.lock().unwrap();
+        let sel = effective_saved_selection(&file.saved);
+        (file.saved.preferences.clone(), sel, desktop.selection_version.load(Ordering::Relaxed))
+    };
+    let selection_fallback_reason = desktop.selection_fallback_reason.lock().unwrap().clone();
     PetSettings {
         app_version: app.package_info().version.to_string(),
-        preferences: desktop.file.lock().unwrap().saved.preferences,
+        preferences,
+        character_selection,
+        selection_version,
+        selection_fallback_reason,
         input_enabled: desktop.input_enabled(),
         #[cfg(windows)]
         autostart: autostart_state.enabled,
@@ -355,6 +750,8 @@ pub fn get_pet_settings(app: AppHandle, desktop: State<'_, Desktop>) -> PetSetti
         pass_through_cursor,
         #[cfg(windows)]
         game_mode: crate::game_mode::is_elevated(),
+        #[cfg(target_os = "macos")]
+        low_power_mode: crate::dock_menu::low_power_mode(),
         #[cfg(target_os = "macos")]
         macos_input,
         #[cfg(target_os = "macos")]
@@ -374,13 +771,13 @@ pub async fn set_autostart(
     game_mode: bool,
 ) -> Result<AutostartState, String> {
     if window.label() != "settings" {
-        return Err("请从桌宠设置调整开机自启动。".into());
+        return Err(tr("Change launch at login from the pet's Settings.").into());
     }
     #[cfg(windows)]
     {
         static UPDATING: AtomicBool = AtomicBool::new(false);
         if UPDATING.swap(true, Ordering::Relaxed) {
-            return Err("正在更新开机自启动设置，请稍候。".into());
+            return Err(tr("Launch-at-login setting is being updated. Please wait.").into());
         }
         struct ResetGuard;
         impl Drop for ResetGuard {
@@ -398,7 +795,12 @@ pub async fn set_autostart(
             )
         })
         .await
-        .map_err(|error| format!("无法更新开机自启动：{error}"))??;
+        .map_err(|error| {
+            trf(
+                "Could not update launch at login: {error}",
+                &[("error", &error)],
+            )
+        })??;
         Ok(AutostartState {
             enabled: state.enabled,
             game_mode: state.game_mode,
@@ -428,7 +830,7 @@ pub fn set_macos_input(
     enabled: bool,
 ) -> Result<InputStatus, String> {
     if window.label() != "settings" {
-        return Err("请从桌宠设置调整键鼠同步".into());
+        return Err(tr("Change input sync from the pet's Settings").into());
     }
     let app = window.app_handle();
     let paused = !enabled;
@@ -458,11 +860,18 @@ pub fn set_pet_preference(
     desktop: State<'_, Desktop>,
     change: PreferenceChange,
 ) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or(tr("Pet window not found"))?;
     match change {
+        PreferenceChange::Character(value) => {
+            return dispatch_character_activation(&app, &desktop, value.to_selection())
+                .map(|_| ())
+                .map_err(|err| err.message);
+        }
         PreferenceChange::Scale(scale) => {
             if !SCALE_RANGE.contains(&scale) {
-                return Err("不支持这个尺寸".into());
+                return Err(tr("This size is not supported").into());
             }
             if scale == desktop.file.lock().unwrap().saved.preferences.scale {
                 return Ok(());
@@ -481,6 +890,7 @@ pub fn set_pet_preference(
                 } else {
                     windows_topmost::cancel_pending_recheck(&desktop);
                 }
+                windows_topmost::ensure_tool_window_style(&window);
             }
         }
         #[cfg(target_os = "macos")]
@@ -494,11 +904,11 @@ pub fn set_pet_preference(
     }
     let mut file = desktop.file.lock().unwrap();
     match change {
-        PreferenceChange::Character(value) => file.saved.preferences.character = value,
+        PreferenceChange::Character(_) => unreachable!(),
         PreferenceChange::Scale(value) => file.saved.preferences.scale = value,
         PreferenceChange::Opacity(value) => {
             if !OPACITY_RANGE.contains(&value) {
-                return Err("透明度需在 10% 到 100% 之间".into());
+                return Err(tr("Opacity must be between 10% and 100%").into());
             }
             if file.saved.preferences.opacity == value {
                 return Ok(());
@@ -507,13 +917,58 @@ pub fn set_pet_preference(
         }
         PreferenceChange::AlwaysOnTop(value) => file.saved.preferences.always_on_top = value,
         PreferenceChange::KeyProjection(value) => file.saved.preferences.key_projection = value,
+        PreferenceChange::Accessory(ref update) => {
+            let selection = effective_saved_selection(&file.saved);
+            let key = accessory_storage_key(&selection, &update.accessory_id);
+            let entry = file.saved.preferences.accessories.entry(key).or_default();
+            entry.enabled = update.enabled;
+            if let Some(model) = update.model.as_ref().filter(|s| !s.is_empty()) {
+                entry.model = Some(model.clone());
+            }
+            if let Some(variant) = update.variant.as_ref().filter(|s| !s.is_empty()) {
+                entry.variant = Some(variant.clone());
+            }
+            if selection.is_builtin() && update.accessory_id == BUILTIN_AIRPODS_MAX_ID {
+                file.saved.preferences.headphones = update.enabled;
+            }
+        }
         PreferenceChange::DevicesFacePet(value) => file.saved.preferences.devices_face_pet = value,
         PreferenceChange::KeyboardLayout(value) => file.saved.preferences.keyboard_layout = value,
         PreferenceChange::UpdateMode(value) => file.saved.preferences.update_mode = value,
+        PreferenceChange::CameraPresence(value) => file.saved.preferences.camera_presence = value,
+        PreferenceChange::CameraTiming(value) => {
+            if !value.is_valid() {
+                return Err(tr("Camera timings are out of range").into());
+            }
+            file.saved.preferences.camera_timing = value;
+        }
+        PreferenceChange::Language(value) => file.saved.preferences.language = Some(value),
+        PreferenceChange::RestReminder(value) => {
+            if value.minutes == 0 {
+                return Err(tr("Reminder interval must be at least 1 minute").into());
+            }
+            let previous = file.saved.preferences.rest_reminder;
+            if value == previous {
+                return Ok(());
+            }
+            file.saved.preferences.rest_reminder = value;
+            if let Err(error) = file.save() {
+                file.saved.preferences.rest_reminder = previous;
+                return Err(error.to_string());
+            }
+            if let Some(task) = file.pending_save.take() {
+                task.abort();
+            }
+            let preferences = file.saved.preferences.clone();
+            drop(file);
+            return app
+                .emit("pet-preferences", preferences)
+                .map_err(|error| error.to_string());
+        }
         #[cfg(target_os = "macos")]
         PreferenceChange::OverFullscreen(value) => file.saved.macos_over_fullscreen = value,
     }
-    let preferences = file.saved.preferences;
+    let preferences = file.saved.preferences.clone();
     let saved = if matches!(change, PreferenceChange::Scale(_) | PreferenceChange::Opacity(_)) {
         schedule_settings_save(&app, &mut file);
         Ok(())
@@ -524,29 +979,531 @@ pub fn set_pet_preference(
         file.save()
     };
     drop(file);
-    #[cfg(target_os = "linux")]
-    if let PreferenceChange::Character(value) = change {
-        if let Some(context_menu) = desktop.context_menu.get() {
-            let _ = context_menu
-                .switch_character
-                .set_text(switch_character_label(value));
-            let _ = context_menu
-                .exclusive_interact
-                .set_text(exclusive_interact_label(value));
-        }
+    // Switch before the event: windows that receive it (the pet menu) re-read labels at once.
+    if let PreferenceChange::Language(value) = change {
+        crate::i18n::set_language(value);
+        refresh_native_language(&app);
     }
     if matches!(
         change,
-        PreferenceChange::Character(_)
-            | PreferenceChange::Opacity(_)
+        PreferenceChange::Opacity(_)
             | PreferenceChange::KeyProjection(_)
+            | PreferenceChange::Accessory(_)
             | PreferenceChange::DevicesFacePet(_)
             | PreferenceChange::KeyboardLayout(_)
+            | PreferenceChange::CameraPresence(_)
+            | PreferenceChange::CameraTiming(_)
+            | PreferenceChange::Language(_)
     ) {
         app.emit("pet-preferences", preferences)
             .map_err(|error| error.to_string())?;
     }
     saved.map_err(|error| error.to_string())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterSelectionSnapshot {
+    pub request_seq: u64,
+    pub selection: CharacterSelection,
+    pub version: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterActivationRequest {
+    pub selection: CharacterSelection,
+    pub request_seq: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterActivationResponse {
+    pub status: &'static str,
+    pub selection: CharacterSelection,
+    pub request_seq: u64,
+}
+
+#[derive(Clone, Debug)]
+struct ActiveMenuMetadata {
+    selection: CharacterSelection,
+    selection_version: u64,
+    is_builtin: bool,
+    theme: &'static str,
+    partner_selection: CharacterSelection,
+    switch_label: String,
+    menu_actions: Vec<MenuActionSummary>,
+}
+
+fn current_active_selection(desktop: &Desktop) -> CharacterSelection {
+    let file = desktop.file.lock().unwrap();
+    effective_saved_selection(&file.saved)
+}
+
+fn exit_animation_timeout_ms(
+    selection: &CharacterSelection,
+    store: &CharacterPackStore,
+) -> Option<u64> {
+    if selection.is_builtin() {
+        return Some(2850);
+    }
+    if !selection_has_exit_animation(selection, store) {
+        return None;
+    }
+    let loaded = store.load_pack_data(&selection.pack_id).ok()?;
+    let members = loaded.manifest.get("members")?.as_array()?;
+    let member = members
+        .iter()
+        .find(|m| m.get("id").and_then(serde_json::Value::as_str) == Some(selection.member_id.as_str()))?;
+    let actions = member.get("actions")?.as_array()?;
+    let exit_action = actions.iter().find(|a| {
+        a.get("triggers")
+            .and_then(serde_json::Value::as_array)
+            .map(|ts| ts.iter().any(|t| t.get("type").and_then(serde_json::Value::as_str) == Some("exit")))
+            .unwrap_or(false)
+    })?;
+    let behavior = exit_action.get("behavior")?;
+    let mut dur_ms = behavior
+        .get("durationMs")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    if let Some(tracks) = behavior.get("tracks").and_then(serde_json::Value::as_array) {
+        for tr in tracks {
+            if let Some(kfs) = tr.get("keyframes").and_then(serde_json::Value::as_array) {
+                if let Some(last_t) = kfs.last().and_then(|k| k.as_array()).and_then(|p| p.first()).and_then(serde_json::Value::as_f64) {
+                    if last_t > dur_ms {
+                        dur_ms = last_t;
+                    }
+                }
+            }
+        }
+    } else if let Some(kfs) = behavior.get("keyframes").and_then(serde_json::Value::as_array) {
+        if let Some(last_t) = kfs.last().and_then(|k| k.as_array()).and_then(|p| p.first()).and_then(serde_json::Value::as_f64) {
+            if last_t > dur_ms {
+                dur_ms = last_t;
+            }
+        }
+    }
+    let total = if dur_ms > 0.0 {
+        (dur_ms.ceil() as u64).saturating_add(150).clamp(300, 10_150)
+    } else {
+        2850
+    };
+    Some(total)
+}
+
+fn selection_has_exit_animation(
+    selection: &CharacterSelection,
+    store: &CharacterPackStore,
+) -> bool {
+    if selection.is_builtin() {
+        return true;
+    }
+    store
+        .list_summaries()
+        .ok()
+        .and_then(|packs| packs.into_iter().find(|p| p.id == selection.pack_id))
+        .and_then(|pack| {
+            pack.members
+                .into_iter()
+                .find(|m| m.id == selection.member_id)
+        })
+        .map(|m| m.supported_triggers.iter().any(|t| t == "exit"))
+        .unwrap_or(false)
+}
+
+fn resolve_active_menu_metadata(desktop: &Desktop) -> ActiveMenuMetadata {
+    let selection = current_active_selection(desktop);
+    let selection_version = desktop.selection_version.load(Ordering::Relaxed);
+    if let Some(legacy) = Character::from_selection(&selection) {
+        let partner = legacy.other();
+        let exclusive = MenuActionSummary {
+            id: match legacy {
+                Character::一二 => "makeup".into(),
+                Character::布布 => "nosePick".into(),
+            },
+            label: exclusive_interact_label(legacy).into(),
+        };
+        return ActiveMenuMetadata {
+            selection,
+            selection_version,
+            is_builtin: true,
+            theme: if legacy == Character::布布 { "cool" } else { "warm" },
+            partner_selection: partner.to_selection(),
+            switch_label: switch_character_label(legacy),
+            menu_actions: vec![
+                MenuActionSummary {
+                    id: "noodle".into(),
+                    label: tr("Eat Cup Noodles").into(),
+                },
+                MenuActionSummary {
+                    id: "drumstick".into(),
+                    label: tr("Eat Drumstick").into(),
+                },
+                MenuActionSummary {
+                    id: "tea".into(),
+                    label: tr("Drink Hot Tea").into(),
+                },
+                MenuActionSummary {
+                    id: "boba".into(),
+                    label: tr("Drink Bubble Tea").into(),
+                },
+                MenuActionSummary {
+                    id: "cheekRub".into(),
+                    label: tr("Cheek Rub").into(),
+                },
+                MenuActionSummary {
+                    id: "stretch".into(),
+                    label: tr("Stretch").into(),
+                },
+                MenuActionSummary {
+                    id: "whistle".into(),
+                    label: tr("Whistle").into(),
+                },
+                exclusive,
+            ],
+        };
+    }
+
+    if let Ok(packs) = desktop.pack_store.list_summaries() {
+        if let Some(pack) = packs.into_iter().find(|p| p.id == selection.pack_id) {
+            let [first, second] = pack.members;
+            let (active, partner, idx) = if first.id == selection.member_id {
+                (first, second, 0)
+            } else {
+                (second, first, 1)
+            };
+            return ActiveMenuMetadata {
+                selection: CharacterSelection {
+                    pack_id: pack.id.clone(),
+                    member_id: active.id,
+                },
+                selection_version,
+                is_builtin: false,
+                theme: if idx == 1 { "cool" } else { "warm" },
+                partner_selection: CharacterSelection {
+                    pack_id: pack.id,
+                    member_id: partner.id,
+                },
+                switch_label: hand_over_label(&partner.name),
+                menu_actions: active.menu_actions,
+            };
+        }
+    }
+
+    // Fallback metadata if external pack disappeared mid-session
+    ActiveMenuMetadata {
+        selection: CharacterSelection::builtin_yier(),
+        selection_version,
+        is_builtin: true,
+        theme: "warm",
+        partner_selection: CharacterSelection::builtin_bubu(),
+        switch_label: hand_over_label(builtin_display_name(Character::布布)),
+        menu_actions: Vec::new(),
+    }
+}
+
+fn dispatch_character_activation(
+    app: &AppHandle,
+    desktop: &Desktop,
+    selection: CharacterSelection,
+) -> Result<CharacterActivationResponse, PackError> {
+    validate_selection_target(&desktop.pack_store, &selection)?;
+    // Serialize issuance with the final stale check and settings write.
+    let guard = desktop.file.lock().unwrap();
+    let mut pending = desktop.pending_selection.lock().unwrap();
+    let request_seq = desktop.request_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    let payload = CharacterActivationRequest {
+        selection: selection.clone(),
+        request_seq,
+    };
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    let is_visible = desktop.visible.load(Ordering::Relaxed);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    let is_visible = true;
+
+    if !is_visible {
+        *pending = Some(payload);
+        return Ok(CharacterActivationResponse {
+            status: "deferred",
+            selection,
+            request_seq,
+        });
+    }
+
+    *pending = None;
+    drop(pending);
+    drop(guard);
+    if let Some(main_window) = app.get_webview_window("main") {
+        let _ = main_window.emit("pet-activate-selection", payload);
+    }
+    Ok(CharacterActivationResponse {
+        status: "requested",
+        selection,
+        request_seq,
+    })
+}
+
+#[tauri::command]
+pub fn request_character_selection(
+    app: AppHandle,
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+    selection: CharacterSelection,
+) -> Result<CharacterActivationResponse, PackError> {
+    require_window_label(&window, &["settings", "main", "pet-menu"])?;
+    dispatch_character_activation(&app, &desktop, selection)
+}
+
+#[tauri::command]
+pub fn confirm_pet_exit(
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+) -> Result<(), PackError> {
+    require_window_label(&window, &["main"])?;
+    desktop.exit_notify.notify_waiters();
+    Ok(())
+}
+
+fn require_window_label(window: &WebviewWindow, allowed: &[&str]) -> Result<(), PackError> {
+    if allowed.contains(&window.label()) {
+        Ok(())
+    } else {
+        Err(PackError::single(
+            "ERR_UNAUTHORIZED_WINDOW",
+            "window",
+            format!("Window \"{}\" is not permitted to invoke this command", window.label()),
+        ))
+    }
+}
+
+fn validate_selection_target(
+    store: &CharacterPackStore,
+    selection: &CharacterSelection,
+) -> Result<(), PackError> {
+    if !is_valid_pack_id(&selection.pack_id) {
+        return Err(PackError::single(
+            "ERR_INVALID_PACK_ID",
+            "packId",
+            "Invalid packId",
+        ));
+    }
+    if !is_valid_member_id(&selection.member_id) {
+        return Err(PackError::single(
+            "ERR_INVALID_MEMBER_ID",
+            "memberId",
+            "Invalid memberId",
+        ));
+    }
+    if selection.is_builtin() {
+        if Character::from_selection(selection).is_some() {
+            return Ok(());
+        }
+        return Err(PackError::single(
+            "ERR_MEMBER_NOT_FOUND",
+            "memberId",
+            format!("Unknown builtin member \"{}\"", selection.member_id),
+        ));
+    }
+    let payload = store.load_pack_data(&selection.pack_id)?;
+    if payload
+        .summary
+        .members
+        .iter()
+        .any(|m| m.id == selection.member_id)
+    {
+        Ok(())
+    } else {
+        Err(PackError::single(
+            "ERR_MEMBER_NOT_FOUND",
+            "memberId",
+            format!(
+                "Member \"{}\" does not exist in pack \"{}\"",
+                selection.member_id, selection.pack_id
+            ),
+        ))
+    }
+}
+
+#[tauri::command]
+pub async fn pick_character_pack_file(window: WebviewWindow) -> Result<Option<String>, PackError> {
+    require_window_label(&window, &["settings"])?;
+    async_runtime::spawn_blocking(picker::pick_ybpack_file)
+        .await
+        .map_err(|err| PackError::single("ERR_PICKER_FAILED", "dialog", err.to_string()))?
+        .map(|opt| opt.map(|p| p.to_string_lossy().into_owned()))
+        .map_err(|msg| PackError::single("ERR_PICKER_FAILED", "dialog", msg))
+}
+
+#[tauri::command]
+pub fn list_character_packs(
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+) -> Result<Vec<PackSummary>, PackError> {
+    require_window_label(&window, &["settings", "main", "pet-menu"])?;
+    desktop.pack_store.list_summaries()
+}
+
+#[tauri::command]
+pub fn install_character_pack(
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+    path: String,
+) -> Result<PackSummary, PackError> {
+    require_window_label(&window, &["settings"])?;
+    desktop
+        .pack_store
+        .install_from_archive(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub fn uninstall_character_pack(
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+    pack_id: String,
+) -> Result<(), PackError> {
+    require_window_label(&window, &["settings"])?;
+    let active = current_active_selection(&desktop);
+    desktop.pack_store.uninstall_pack(&pack_id, &active)?;
+    let mut pending = desktop.pending_selection.lock().unwrap();
+    if pending.as_ref().is_some_and(|req| req.selection.pack_id == pack_id) {
+        *pending = None;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn load_character_pack(
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+    pack_id: String,
+) -> Result<ValidatedPackPayload, PackError> {
+    require_window_label(&window, &["main"])?;
+    desktop.pack_store.load_pack_data(&pack_id)
+}
+
+#[tauri::command]
+pub fn set_character_selection(
+    app: AppHandle,
+    window: WebviewWindow,
+    desktop: State<'_, Desktop>,
+    selection: CharacterSelection,
+    request_seq: u64,
+) -> Result<CharacterSelectionSnapshot, PackError> {
+    require_window_label(&window, &["main"])?;
+    validate_selection_target(&desktop.pack_store, &selection)?;
+
+    let mut file = desktop.file.lock().unwrap();
+    if request_seq == 0 || request_seq != desktop.request_seq.load(Ordering::Relaxed) {
+        return Err(PackError::single("ERR_STALE_REQUEST", "requestSeq", "Selection superseded"));
+    }
+    let prev_legacy = file.saved.preferences.character;
+    let prev_selection = file.saved.character_selection.clone();
+
+    if let Some(legacy) = Character::from_selection(&selection) {
+        file.saved.preferences.character = legacy;
+    }
+    file.saved.character_selection = RawSelectionField::Valid(selection.clone());
+    if let Some(task) = file.pending_save.take() {
+        task.abort();
+    }
+    if let Err(err) = file.save() {
+        file.saved.preferences.character = prev_legacy;
+        file.saved.character_selection = prev_selection;
+        return Err(PackError::single(
+            "ERR_SETTINGS_SAVE_FAILED",
+            "desktop.json",
+            err.to_string(),
+        ));
+    }
+    let version = desktop.selection_version.fetch_add(1, Ordering::Relaxed) + 1;
+    drop(file);
+    *desktop.selection_fallback_reason.lock().unwrap() = None;
+    #[cfg(target_os = "linux")]
+    let _ = rebuild_linux_context_menu(&app, &desktop);
+    let snapshot = CharacterSelectionSnapshot { selection, version, request_seq };
+    let _ = app.emit("pet-character-selection", snapshot.clone());
+    Ok(snapshot)
+}
+
+/// A rectangle in logical desktop coordinates (points on macOS).
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct LogicalRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PetScreenGeometry {
+    pet: LogicalRect,
+    monitors: Vec<LogicalRect>,
+}
+
+/// Where the pet window and the screens are, for webcam gaze tracking (main window only).
+#[tauri::command]
+pub fn pet_screen_geometry(window: WebviewWindow) -> Result<PetScreenGeometry, String> {
+    if window.label() != "main" {
+        return Err("Only the pet window can ask for its geometry".into());
+    }
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let position = window
+        .outer_position()
+        .map_err(|error| error.to_string())?
+        .to_logical::<f64>(scale);
+    let size = window
+        .outer_size()
+        .map_err(|error| error.to_string())?
+        .to_logical::<f64>(scale);
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .map(|monitor| {
+            let scale = monitor.scale_factor();
+            let position = monitor.position().to_logical::<f64>(scale);
+            let size = monitor.size().to_logical::<f64>(scale);
+            LogicalRect {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect();
+    Ok(PetScreenGeometry {
+        pet: LogicalRect {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        },
+        monitors,
+    })
+}
+
+/// Move the pet window (gaze calibration hops it around the screens), in logical coordinates.
+#[tauri::command]
+pub fn move_pet_window(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the pet window can move itself".into());
+    }
+    if !x.is_finite() || !y.is_finite() {
+        return Err("Invalid position".into());
+    }
+    window
+        .set_position(tauri::LogicalPosition::new(x, y))
+        .map_err(|error| error.to_string())
+}
+
+/// Settings asks the pet window to run the webcam gaze calibration.
+#[tauri::command]
+pub fn request_gaze_calibration(app: AppHandle) -> Result<(), String> {
+    // The pet listens with getCurrentWindow().listen(), i.e. as a Window target:
+    // an event sent to EventTarget::webview_window would never reach it.
+    app.emit_to(tauri::EventTarget::window("main"), "pet-gaze-calibrate", ())
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -626,7 +1583,8 @@ fn show_settings(app: &AppHandle) -> tauri::Result<()> {
         .iter()
         .find(|window| window.label == "settings")
         .expect("desktop settings window is configured");
-    let builder = WebviewWindowBuilder::from_config(app, config)?;
+    let builder =
+        WebviewWindowBuilder::from_config(app, config)?.title(tr("Yier & Bubu · Settings"));
     #[cfg(target_os = "macos")]
     let builder = builder.inner_size(config.width, MACOS_SETTINGS_HEIGHT);
     #[cfg(windows)]
@@ -638,6 +1596,10 @@ fn show_settings(app: &AppHandle) -> tauri::Result<()> {
         builder.owner_raw(tray_owner(&tray)?)
     };
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    if desktop.file.lock().unwrap().saved.macos_over_fullscreen {
+        crate::dock_menu::set_overlay(&window, true)?;
+    }
     window.show()?;
     window.set_focus()
 }
@@ -675,7 +1637,7 @@ fn set_over_fullscreen(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
     } else {
         tauri::ActivationPolicy::Regular
     })?;
-    for label in ["main", "pet-menu"] {
+    for label in ["main", "pet-menu", "settings"] {
         if let Some(window) = app.get_webview_window(label) {
             crate::dock_menu::set_overlay(&window, enabled)?;
         }
@@ -713,8 +1675,15 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .find(|window| window.label == "main")
         .expect("desktop pet window is configured")
         .clone();
-    let file = SettingsFile::load(app.path().app_config_dir()?.join("desktop.json"));
-    let initial = file.saved.preferences;
+    let mut file = SettingsFile::load(app.path().app_config_dir()?.join("desktop.json"));
+    let pack_store = CharacterPackStore::new(app.path().app_data_dir()?.join("character-packs"));
+    let resolution = resolve_saved_selection(&mut file.saved, &pack_store);
+    if resolution.repaired {
+        if let Err(err) = file.save() {
+            eprintln!("failed to save repaired character selection: {err}");
+        }
+    }
+    let initial = file.saved.preferences.clone();
     let position = file.saved.position;
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let click_through = file.saved.click_through;
@@ -724,6 +1693,12 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let macos_over_fullscreen = file.saved.macos_over_fullscreen;
     app.manage(Desktop {
         file: Mutex::new(file),
+        pack_store,
+        selection_version: AtomicU64::new(1),
+        request_seq: AtomicU64::new(0),
+        pending_selection: Mutex::new(None),
+        selection_fallback_reason: Mutex::new(resolution.fallback_reason),
+        exit_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         base_size: LogicalSize::new(config.width, config.height),
         settings_window: Mutex::new(()),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -741,11 +1716,15 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(any(windows, target_os = "macos"))]
         pet_menu_window: Mutex::new(()),
         #[cfg(any(windows, target_os = "macos"))]
+        pet_menu_anchor: Mutex::new(None),
+        #[cfg(any(windows, target_os = "macos"))]
+        pet_menu_layout_seq: AtomicU64::new(0),
+        #[cfg(any(windows, target_os = "macos"))]
         pet_menu_expand_left: AtomicBool::new(false),
         #[cfg(any(windows, target_os = "macos"))]
         pet_menu_focused: AtomicBool::new(false),
         #[cfg(target_os = "linux")]
-        context_menu: OnceLock::new(),
+        context_menu: Mutex::new(None),
         #[cfg(windows)]
         always_on_top: AtomicBool::new(initial.always_on_top),
         #[cfg(windows)]
@@ -759,18 +1738,38 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     {
         config.skip_taskbar = true;
     }
+    #[cfg(windows)]
+    {
+        // Let tao's WM_GETMINMAXINFO handler override Windows' default SM_CXMINTRACK floor
+        // so small pet scales (down to 25%) are never widened into a stretched aspect ratio.
+        config.min_width = Some(1.0);
+        config.min_height = Some(1.0);
+    }
     config.width = size.width;
     config.height = size.height;
     config.always_on_top = initial.always_on_top;
     config.visible = false;
-    let builder = WebviewWindowBuilder::from_config(app, &config)?;
-    #[cfg(target_os = "macos")]
-    let builder = builder.visible_on_all_workspaces(true);
     #[cfg(windows)]
     let tray = app
         .tray_by_id("pet-tray")
         .expect("Windows tray is configured");
-    let window = builder.build()?;
+    #[cfg(windows)]
+    let window = {
+        const STAGE: &str = "create main window and WebView2";
+        crate::game_mode::log_startup(STAGE, "begin");
+        let window = WebviewWindowBuilder::from_config(app, &config)
+            .and_then(WebviewWindowBuilder::build)
+            .unwrap_or_else(|error| crate::game_mode::fail_startup(STAGE, &error));
+        crate::game_mode::log_startup(STAGE, "ok");
+        window
+    };
+    #[cfg(not(windows))]
+    let window = {
+        let builder = WebviewWindowBuilder::from_config(app, &config)?;
+        #[cfg(target_os = "macos")]
+        let builder = builder.visible_on_all_workspaces(true);
+        builder.build()?
+    };
     #[cfg(target_os = "linux")]
     {
         use gtk::prelude::{BinExt, WidgetExt};
@@ -779,15 +1778,13 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(content) = window.gtk_window()?.child() {
             content.set_size_request(1, 1);
         }
-        if !crate::pet_input::linux::is_wayland() {
-            crate::linux_presentation::install(&window)?;
-        }
+        crate::linux_presentation::install(&window, !crate::pet_input::linux::is_wayland())?;
     }
     #[cfg(windows)]
-    {
-        windows_topmost::configure_tool_window(&window);
-        clear_window_border(&window);
-    }
+    clear_window_border(&window);
+    #[cfg(target_os = "macos")]
+    let result = restore_macos_position(&window, position, size);
+    #[cfg(not(target_os = "macos"))]
     let result = match position {
         Some(position) if position_is_reachable(&window, position, size) => {
             window.set_position(PhysicalPosition::new(position.x, position.y))
@@ -796,6 +1793,13 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     };
     if let Err(error) = result {
         eprintln!("failed to restore pet position: {error}");
+    }
+    #[cfg(windows)]
+    // CreateWindowExW fires its first WM_GETMINMAXINFO before tao attaches userdata,
+    // clamping widths below SM_CXMINTRACK. Re-apply the target size now that min_width
+    // and min_height are active and the window is on its target monitor.
+    if let Err(error) = window.set_size(size) {
+        eprintln!("failed to apply initial pet size: {error}");
     }
     #[cfg(windows)]
     setup_tray(app, &tray)?;
@@ -817,7 +1821,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         set_over_fullscreen(app.handle(), true)?;
     }
     #[cfg(target_os = "macos")]
-    crate::dock_menu::install(app.handle());
+    crate::dock_menu::install(app.handle(), &window);
     #[cfg(target_os = "linux")]
     app.manage(crate::pet_input::linux::PetInput::start(app.handle().clone()));
     window.show()?;
@@ -831,13 +1835,13 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                 let _ = items.click_through.set_text(click_through_label(false));
             }
         } else {
-            #[cfg(windows)]
-            windows_topmost::ensure_tool_window_style(&window);
             sync_pass_through_hover(app.handle());
         }
     }
     #[cfg(windows)]
     {
+        // Both showing the window and restoring click-through can replace its extended style.
+        windows_topmost::ensure_tool_window_style(&window);
         if initial.always_on_top {
             windows_topmost::reassert_topmost(&window);
         }
@@ -850,8 +1854,6 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(error) => eprintln!("failed to start Windows background input: {error}"),
     }
-    #[cfg(windows)]
-    crate::windows_autostart::sync_elevated_task_path_if_needed();
     #[cfg(target_os = "macos")]
     macos::sync(app.handle(), macos_input_paused);
     if let Ok(position) = window.outer_position() {
@@ -861,6 +1863,81 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn visible_on_screen(
+    saved: Position,
+    size: LogicalSize<f64>,
+    screen_scale: f64,
+    origin: PhysicalPosition<i32>,
+    area: tauri::PhysicalSize<u32>,
+) -> Option<tauri::LogicalPosition<f64>> {
+    // Older settings only have pixels. Interpret those on the candidate screen.
+    let scale = saved
+        .scale
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(screen_scale);
+    let at = PhysicalPosition::new(saved.x, saved.y).to_logical::<f64>(scale);
+    let origin = origin.to_logical::<f64>(screen_scale);
+    let area = area.to_logical::<f64>(screen_scale);
+    let width = (at.x + size.width).min(origin.x + area.width) - at.x.max(origin.x);
+    let height = (at.y + size.height).min(origin.y + area.height) - at.y.max(origin.y);
+    (width >= 50.0 && height >= 50.0).then_some(at)
+}
+
+#[cfg(target_os = "macos")]
+fn reachable_macos_position(
+    window: &WebviewWindow,
+    saved: Position,
+    size: LogicalSize<f64>,
+) -> tauri::Result<Option<tauri::LogicalPosition<f64>>> {
+    Ok(window.available_monitors()?.iter().find_map(|monitor| {
+        let area = monitor.work_area();
+        visible_on_screen(
+            saved,
+            size,
+            monitor.scale_factor(),
+            area.position,
+            area.size,
+        )
+    }))
+}
+
+#[cfg(target_os = "macos")]
+fn restore_macos_position(
+    window: &WebviewWindow,
+    saved: Option<Position>,
+    size: LogicalSize<f64>,
+) -> tauri::Result<()> {
+    if let Some(position) = saved {
+        if let Some(at) = reachable_macos_position(window, position, size)? {
+            return window.set_position(at);
+        }
+    }
+    reset_position(window, size)
+}
+
+#[cfg(target_os = "macos")]
+pub fn screens_changed(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    // AppKit may have already moved the window. Only rescue an unreachable pet.
+    let at = window.outer_position()?;
+    let scale = window.scale_factor()?;
+    let size = window.outer_size()?.to_logical::<f64>(scale);
+    let current = Position {
+        x: at.x,
+        y: at.y,
+        scale: Some(scale),
+    };
+    if reachable_macos_position(&window, current, size)?.is_none() {
+        reset_position(&window, size)?;
+    }
+    remember_position(app, window.outer_position()?);
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
 fn position_is_reachable(
     window: &WebviewWindow,
     position: Position,
@@ -891,7 +1968,10 @@ fn reset_position(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Resu
         .primary_monitor()?
         .or_else(|| window.current_monitor().ok().flatten());
     if let Some(monitor) = monitor {
-        window.set_position(bottom_right(&monitor, size))?;
+        let target = bottom_right(&monitor, size);
+        #[cfg(target_os = "macos")]
+        let target = target.to_logical::<f64>(monitor.scale_factor());
+        window.set_position(target)?;
     }
     Ok(())
 }
@@ -951,8 +2031,15 @@ pub fn remember_position(app: &AppHandle, at: PhysicalPosition<i32>) {
     let Some(desktop) = app.try_state::<Desktop>() else {
         return;
     };
+    let position = Position {
+        x: at.x,
+        y: at.y,
+        #[cfg(target_os = "macos")]
+        scale: app
+            .get_webview_window("main")
+            .and_then(|window| window.scale_factor().ok()),
+    };
     let mut file = desktop.file.lock().unwrap();
-    let position = Position { x: at.x, y: at.y };
     if file.saved.position == Some(position) {
         return;
     }
@@ -987,7 +2074,7 @@ pub fn focus_existing(app: &AppHandle) {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if desktop.click_through.load(Ordering::Relaxed) {
             if let Err(error) = run_menu_action(app, MenuAction::DisablePassThrough) {
-                eprintln!("恢复桌宠点击失败: {error}");
+                eprintln!("Failed to restore pet clicks: {error}");
             }
         }
         let _ = set_visible(&window, &desktop, true);
@@ -1042,17 +2129,122 @@ pub fn flush_settings(app: &AppHandle) {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 struct TrayItems {
+    settings: MenuItem<tauri::Wry>,
     visibility: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     click_through: MenuItem<tauri::Wry>,
+    reset_position: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+impl TrayItems {
+    /// Re-apply every label in the current language, matching the pet's current state.
+    fn relabel(&self, desktop: &Desktop) -> tauri::Result<()> {
+        self.settings.set_text(tr("Settings…"))?;
+        self.visibility
+            .set_text(visibility_label(desktop.visible.load(Ordering::Relaxed)))?;
+        self.pause
+            .set_text(pause_label(desktop.paused.load(Ordering::Relaxed)))?;
+        self.click_through.set_text(click_through_label(
+            desktop.click_through.load(Ordering::Relaxed),
+        ))?;
+        self.reset_position.set_text(tr("Reset Position"))?;
+        self.quit.set_text(tr("Quit"))
+    }
 }
 
 #[cfg(target_os = "linux")]
 struct ContextMenu {
     menu: tauri::menu::Menu<tauri::Wry>,
-    switch_character: MenuItem<tauri::Wry>,
-    exclusive_interact: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
+}
+
+#[cfg(target_os = "linux")]
+fn rebuild_linux_context_menu(app: &AppHandle, desktop: &Desktop) -> tauri::Result<()> {
+    let meta = resolve_active_menu_metadata(desktop);
+    let paused = desktop.paused.load(Ordering::Relaxed);
+    let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
+    let switch_character = item("switch-character", &meta.switch_label)?;
+    let pause = item("pause-input", pause_label(paused))?;
+
+    let mut builder = MenuBuilder::new(app)
+        .text("settings", tr("Settings…"))
+        .separator()
+        .items(&[&switch_character]);
+
+    if meta.is_builtin {
+        let character = Character::from_selection(&meta.selection).unwrap_or_default();
+        let exclusive_interact = item("interact-exclusive", exclusive_interact_label(character))?;
+        let eat_menu = SubmenuBuilder::new(app, tr("Eat"))
+            .text("interact-noodle", tr("Eat Cup Noodles"))
+            .text("interact-drumstick", tr("Eat Drumstick"))
+            .build()?;
+        let drink_menu = SubmenuBuilder::new(app, tr("Drink"))
+            .text("interact-tea", tr("Drink Hot Tea"))
+            .text("interact-boba", tr("Drink Bubble Tea"))
+            .build()?;
+        let do_menu = SubmenuBuilder::new(app, tr("Do"))
+            .text("interact-cheek-rub", tr("Cheek Rub"))
+            .text("interact-stretch", tr("Stretch"))
+            .text("interact-whistle", tr("Whistle"))
+            .items(&[&exclusive_interact])
+            .build()?;
+        let interact_menu = SubmenuBuilder::new(app, tr("Interact"))
+            .items(&[&eat_menu, &drink_menu, &do_menu])
+            .build()?;
+        builder = builder.items(&[&interact_menu]);
+    } else if !meta.menu_actions.is_empty() {
+        let mut sub = SubmenuBuilder::new(app, tr("Interact"));
+        for action in &meta.menu_actions {
+            let item_id = format!("act:{}:{}", meta.selection_version, action.id);
+            sub = sub.text(item_id, &action.label);
+        }
+        let interact_menu = sub.build()?;
+        builder = builder.items(&[&interact_menu]);
+    }
+
+    let context_menu = builder
+        .text("visibility", tr("Hide Pet"))
+        .items(&[&pause])
+        .text("click-through", tr("Enable Click-Through"))
+        .separator()
+        .text("quit", tr("Quit"))
+        .build()?;
+    *desktop.context_menu.lock().unwrap() = Some(ContextMenu {
+        menu: context_menu,
+        pause,
+    });
+    Ok(())
+}
+
+/// Re-label native UI (tray / context / Dock menus, window titles) after a language change.
+fn refresh_native_language(app: &AppHandle) {
+    for label in ["settings", "update", "pet-menu"] {
+        if let (Some(window), Some(title)) = (app.get_webview_window(label), window_title(label)) {
+            if let Err(error) = window.set_title(title) {
+                eprintln!("failed to retitle the {label} window: {error}");
+            }
+        }
+    }
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    {
+        let desktop = app.state::<Desktop>();
+        if let Some(items) = desktop.tray_items.get() {
+            if let Err(error) = items.relabel(&desktop) {
+                eprintln!("failed to relabel the tray menu: {error}");
+            }
+        }
+        if let Some(tray) = app.tray_by_id("pet-tray") {
+            let _ = tray.set_tooltip(Some(tr("Yier & Bubu")));
+        }
+        #[cfg(target_os = "linux")]
+        if let Err(error) = rebuild_linux_context_menu(app, &desktop) {
+            eprintln!("failed to rebuild the context menu: {error}");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    crate::dock_menu::refresh_language(app);
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1061,19 +2253,28 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
     let click_through = desktop.click_through.load(Ordering::Relaxed);
     let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
     let items = TrayItems {
-        visibility: item("visibility", "隐藏桌宠")?,
-        pause: item("pause-input", "暂停键鼠响应")?,
+        settings: item("settings", tr("Settings…"))?,
+        visibility: item("visibility", visibility_label(true))?,
+        pause: item("pause-input", pause_label(false))?,
         click_through: item("click-through", click_through_label(click_through))?,
+        reset_position: item("reset-position", tr("Reset Position"))?,
+        quit: item("quit", tr("Quit"))?,
     };
     let menu = MenuBuilder::new(app)
-        .text("settings", "设置…")
+        .items(&[&items.settings])
         .separator()
-        .items(&[&items.visibility, &items.pause, &items.click_through])
-        .text("reset-position", "重置位置")
+        .items(&[
+            &items.visibility,
+            &items.pause,
+            &items.click_through,
+            &items.reset_position,
+        ])
         .separator()
-        .text("quit", "退出")
+        .items(&[&items.quit])
         .build()?;
     tray.set_menu(Some(menu))?;
+    // The config tooltip is the English one. Not every platform supports tooltips.
+    let _ = tray.set_tooltip(Some(tr("Yier & Bubu")));
     let _ = desktop.tray_items.set(items);
     Ok(())
 }
@@ -1081,45 +2282,18 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
 #[cfg(target_os = "linux")]
 fn setup_context_menu(app: &App) -> tauri::Result<()> {
     let desktop = app.state::<Desktop>();
-    let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
-    let character = desktop.file.lock().unwrap().saved.preferences.character;
-    let switch_character = item("switch-character", switch_character_label(character))?;
-    let exclusive_interact = item("interact-exclusive", exclusive_interact_label(character))?;
-    let eat_menu = SubmenuBuilder::new(app, "吃点啥")
-        .text("interact-noodle", "吃泡面")
-        .text("interact-drumstick", "吃鸡腿")
-        .build()?;
-    let drink_menu = SubmenuBuilder::new(app, "喝点啥")
-        .text("interact-tea", "喝热茶")
-        .text("interact-boba", "喝珍珠奶茶")
-        .build()?;
-    let do_menu = SubmenuBuilder::new(app, "做点啥")
-        .text("interact-cheek-rub", "揉脸")
-        .text("interact-stretch", "伸懒腰")
-        .text("interact-whistle", "吹口哨")
-        .items(&[&exclusive_interact])
-        .build()?;
-    let interact_menu = SubmenuBuilder::new(app, "互动")
-        .items(&[&eat_menu, &drink_menu, &do_menu])
-        .build()?;
-    let pause = item("pause-input", "暂停键鼠响应")?;
-    let context_menu = MenuBuilder::new(app)
-        .text("settings", "设置…")
-        .separator()
-        .items(&[&switch_character, &interact_menu])
-        .text("visibility", "隐藏桌宠")
-        .items(&[&pause])
-        .text("click-through", "开启鼠标穿透")
-        .separator()
-        .text("quit", "退出")
-        .build()?;
-    let _ = desktop.context_menu.set(ContextMenu {
-        menu: context_menu,
-        switch_character,
-        exclusive_interact,
-        pause,
-    });
-    Ok(())
+    rebuild_linux_context_menu(app.handle(), &desktop)
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn parse_dynamic_menu_action_id(id: &str) -> Option<(u64, String)> {
+    let rest = id.strip_prefix("act:")?;
+    let (ver_str, action_id) = rest.split_once(':')?;
+    let version = ver_str.parse::<u64>().ok()?;
+    if action_id.is_empty() {
+        return None;
+    }
+    Some((version, action_id.to_string()))
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1130,6 +2304,12 @@ fn menu_action_for_id(
     click_through: bool,
     character: Character,
 ) -> Option<MenuAction> {
+    if let Some((selection_version, action_id)) = parse_dynamic_menu_action_id(id) {
+        return Some(MenuAction::InteractAction {
+            action_id,
+            selection_version,
+        });
+    }
     Some(match id {
         "settings" => MenuAction::Settings,
         "switch-character" => MenuAction::SwitchCharacter,
@@ -1255,6 +2435,10 @@ fn set_visible(window: &WebviewWindow, desktop: &Desktop, visible: bool) -> taur
             }
         }
         let _ = window.emit("pet-visible", true);
+        let pending = desktop.pending_selection.lock().unwrap().take();
+        if let Some(request) = pending {
+            let _ = window.emit("pet-activate-selection", request);
+        }
     } else {
         #[cfg(windows)]
         windows_topmost::cancel_pending_recheck(desktop);
@@ -1284,11 +2468,7 @@ fn set_visible(window: &WebviewWindow, desktop: &Desktop, visible: bool) -> taur
     sync_pass_through_hover(window.app_handle());
     let _ = window.emit("pet-input-enabled", desktop.input_enabled());
     if let Some(items) = desktop.tray_items.get() {
-        items.visibility.set_text(if visible {
-            "隐藏桌宠"
-        } else {
-            "显示桌宠"
-        })?;
+        items.visibility.set_text(visibility_label(visible))?;
     }
     Ok(())
 }
@@ -1309,12 +2489,18 @@ pub enum PetInteraction {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
     Settings,
     SwitchCharacter,
     Interact(PetInteraction),
+    InteractAction {
+        #[serde(rename = "actionId")]
+        action_id: String,
+        #[serde(rename = "selectionVersion")]
+        selection_version: u64,
+    },
     Hide,
     Show,
     Pause,
@@ -1326,16 +2512,48 @@ pub enum MenuAction {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PetInteractPayload {
+    action_id: String,
+    version: u64,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String> {
     let desktop = app.state::<Desktop>();
     if matches!(action, MenuAction::Quit) {
         static EXITING: AtomicBool = AtomicBool::new(false);
         if !EXITING.swap(true, Ordering::Relaxed) {
+            desktop.request_seq.fetch_add(1, Ordering::Relaxed);
+            *desktop.pending_selection.lock().unwrap() = None;
             #[cfg(any(windows, target_os = "macos"))]
             {
                 let menu_app = app.clone();
                 async_runtime::spawn_blocking(move || destroy_pet_menu(&menu_app));
             }
+            let active_selection = current_active_selection(&desktop);
+            let Some(base_exit_timeout_ms) =
+                exit_animation_timeout_ms(&active_selection, &desktop.pack_store)
+            else {
+                if desktop.visible.load(Ordering::Relaxed) {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.emit("pet-exit", ());
+                    }
+                }
+                flush_settings(app);
+                app.exit(0);
+                return Ok(());
+            };
+            let wearing_headphones = active_selection.is_builtin() && {
+                let prefs = &desktop.file.lock().unwrap().saved.preferences;
+                prefs
+                    .accessories
+                    .get(&format!("builtin:{BUILTIN_AIRPODS_MAX_ID}"))
+                    .map(|s| s.enabled)
+                    .unwrap_or(prefs.headphones)
+            };
+            let exit_timeout_ms = base_exit_timeout_ms + if wearing_headphones { 1850 } else { 0 };
             if let Some(window) = app.get_webview_window("main") {
                 if !desktop.visible.load(Ordering::Relaxed) {
                     let _ = set_visible(&window, &desktop, true);
@@ -1345,32 +2563,31 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
                 let _ = window.emit("pet-exit", ());
             }
             let handle = app.clone();
+            let notify = desktop.exit_notify.clone();
             async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(2850)).await;
+                let _ = tokio::time::timeout(Duration::from_millis(exit_timeout_ms), notify.notified()).await;
+                flush_settings(&handle);
                 handle.exit(0);
             });
         }
         return Ok(());
     }
     if matches!(action, MenuAction::SwitchCharacter) {
-        let next = desktop
-            .file
-            .lock()
-            .unwrap()
-            .saved
-            .preferences
-            .character
-            .other();
-        return set_pet_preference(app.clone(), desktop, PreferenceChange::Character(next));
+        let meta = resolve_active_menu_metadata(&desktop);
+        dispatch_character_activation(app, &desktop, meta.partner_selection)
+            .map_err(|err| err.message)?;
+        return Ok(());
     }
-    let window = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or(tr("Pet window not found"))?;
     let apply = || -> tauri::Result<()> {
         match action {
             MenuAction::Settings => {
                 let app = app.clone();
                 async_runtime::spawn(async move {
                     if let Err(error) = open_pet_settings(app).await {
-                        eprintln!("打开设置失败: {error}");
+                        eprintln!("Failed to open Settings: {error}");
                     }
                 });
             }
@@ -1378,23 +2595,34 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
             MenuAction::Interact(interaction) => {
                 window.emit("pet-interact", interaction)?;
             }
+            MenuAction::InteractAction {
+                action_id,
+                selection_version,
+            } => {
+                let current_version = desktop.selection_version.load(Ordering::Relaxed);
+                if selection_version == current_version {
+                    window.emit(
+                        "pet-interact",
+                        PetInteractPayload {
+                            action_id,
+                            version: current_version,
+                        },
+                    )?;
+                }
+            }
             MenuAction::Hide | MenuAction::Show => {
                 set_visible(&window, &desktop, matches!(action, MenuAction::Show))?;
             }
             MenuAction::Pause | MenuAction::Resume => {
                 let paused = matches!(action, MenuAction::Pause);
-                let label = if paused {
-                    "恢复键鼠响应"
-                } else {
-                    "暂停键鼠响应"
-                };
+                let label = pause_label(paused);
                 desktop.paused.store(paused, Ordering::Relaxed);
                 let _ = window.emit("pet-input-enabled", desktop.input_enabled());
                 if let Some(items) = desktop.tray_items.get() {
                     items.pause.set_text(label)?;
                 }
                 #[cfg(target_os = "linux")]
-                if let Some(context_menu) = desktop.context_menu.get() {
+                if let Some(context_menu) = desktop.context_menu.lock().unwrap().as_ref() {
                     context_menu.pause.set_text(label)?;
                 }
             }
@@ -1440,35 +2668,153 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
     apply().map_err(|e| e.to_string())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-#[tauri::command]
-pub async fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
+#[cfg(windows)]
+fn windows_text_scale() -> f64 {
+    use windows::{
+        core::w,
+        Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+            REG_DWORD, REG_VALUE_TYPE,
+        },
+    };
+
+    let mut key = HKEY::default();
+    let opened = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Accessibility"),
+            Some(0),
+            KEY_QUERY_VALUE,
+            &mut key,
+        )
+    };
+    if opened.is_err() {
+        return 1.0;
     }
-    async_runtime::spawn_blocking(move || show_pet_menu(&window, x, y))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    let mut value = 100u32;
+    let mut kind = REG_VALUE_TYPE::default();
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let queried = unsafe {
+        RegQueryValueExW(
+            key,
+            w!("TextScaleFactor"),
+            None,
+            Some(&mut kind),
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    if queried.is_ok() && kind == REG_DWORD && size == std::mem::size_of::<u32>() as u32 {
+        (f64::from(value) / 100.0).clamp(1.0, 2.25)
+    } else {
+        1.0
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn show_pet_menu(window: &WebviewWindow, x: f64, y: f64) -> tauri::Result<()> {
+fn compute_pet_menu_size(
+    required_css: (f64, f64),
+    viewport_css: (f64, f64),
+    current_native: (f64, f64),
+    root_css_width: f64,
+    min_ratio: f64,
+    max_native: Option<(f64, f64)>,
+) -> Option<(f64, f64, f64)> {
+    let (req_w, req_h) = required_css;
+    let (vp_w, vp_h) = viewport_css;
+    let (cur_w, cur_h) = current_native;
+    if ![req_w, req_h, vp_w, vp_h, cur_w, cur_h, root_css_width]
+        .into_iter()
+        .all(|value| value.is_finite() && value > 0.0)
+    {
+        return None;
+    }
+    let floor = if min_ratio.is_finite() && min_ratio > 0.0 {
+        min_ratio
+    } else {
+        1.0
+    };
+    let ratio_x = (cur_w / vp_w).clamp(floor, 6.0);
+    let ratio_y = (cur_h / vp_h).clamp(floor, 6.0);
+    let mut width = (req_w * ratio_x).ceil();
+    let mut height = (req_h * ratio_y).ceil();
+    if let Some((max_w, max_h)) = max_native {
+        if max_w > 0.0 {
+            width = width.min(max_w.floor().max(1.0));
+        }
+        if max_h > 0.0 {
+            height = height.min(max_h.floor().max(1.0));
+        }
+    }
+    let root_width = (root_css_width * ratio_x).ceil().min(width);
+    Some((width, height, root_width))
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tauri::command]
+pub async fn open_pet_menu(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err(tr("Open the menu from the pet").into());
+    }
+    async_runtime::spawn_blocking(move || {
+        show_pet_menu(&window, x, y, viewport_width, viewport_height)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn show_pet_menu(
+    window: &WebviewWindow,
+    x: f64,
+    y: f64,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
     use tauri::LogicalPosition;
+    #[cfg(windows)]
+    use tauri::PhysicalSize;
 
     let app = window.app_handle();
     let desktop = app.state::<Desktop>();
     let _guard = desktop.pet_menu_window.lock().unwrap();
 
     let scale = window.scale_factor()?;
-    let origin = window.inner_position()?.to_logical::<f64>(scale);
-    let anchor = LogicalPosition::new(origin.x + x, origin.y + y);
-
     // Windows locates monitors in physical pixels; CoreGraphics uses screen points.
     #[cfg(windows)]
-    let point = anchor.to_physical::<f64>(scale);
+    let point = {
+        let inner_pos = window.inner_position()?;
+        let inner_size = window.inner_size()?;
+        let scale_x = viewport_width
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| f64::from(inner_size.width) / v)
+            .unwrap_or(scale);
+        let scale_y = viewport_height
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| f64::from(inner_size.height) / v)
+            .unwrap_or(scale);
+        PhysicalPosition::new(
+            f64::from(inner_pos.x) + x * scale_x,
+            f64::from(inner_pos.y) + y * scale_y,
+        )
+    };
     #[cfg(target_os = "macos")]
-    let point = anchor;
+    let point = {
+        let _ = (viewport_width, viewport_height);
+        let origin = window.inner_position()?.to_logical::<f64>(scale);
+        LogicalPosition::new(origin.x + x, origin.y + y)
+    };
 
     let config = app
         .config()
@@ -1478,44 +2824,71 @@ fn show_pet_menu(window: &WebviewWindow, x: f64, y: f64) -> tauri::Result<()> {
         .find(|w| w.label == "pet-menu")
         .expect("pet menu config");
 
-    let mut left = point.x;
-    let mut top = point.y;
-    let mut expand_left = false;
-    if let Some(monitor) = window
-        .monitor_from_point(left, top)?
+    #[cfg(windows)]
+    let text_scale = windows_text_scale();
+
+    let mut anchor = PetMenuAnchor {
+        anchor_x: point.x,
+        anchor_y: point.y,
+        area: None,
+        #[cfg(windows)]
+        min_ratio: scale,
+    };
+    #[cfg(windows)]
+    let mut target_size: Option<PhysicalSize<u32>> = None;
+
+    let (left, top, expand_left) = if let Some(monitor) = window
+        .monitor_from_point(point.x, point.y)?
         .or(window.current_monitor()?)
     {
         let area = monitor.work_area();
         let dpi = monitor.scale_factor();
         #[cfg(windows)]
-        let (start, span, size, root_width) = (
-            area.position.cast::<f64>(),
-            area.size.cast::<f64>(),
-            LogicalSize::new(config.width, config.height).to_physical::<f64>(dpi),
-            PET_MENU_ROOT_WIDTH * dpi,
-        );
+        let (start, span, width, height, root_width) = {
+            anchor.min_ratio = dpi;
+            let start = area.position.cast::<f64>();
+            let span = area.size.cast::<f64>();
+            let raw = LogicalSize::new(config.width * text_scale, config.height * text_scale)
+                .to_physical::<f64>(dpi);
+            let width = raw.width.ceil().min(span.width.floor().max(1.0));
+            let height = raw.height.ceil().min(span.height.floor().max(1.0));
+            target_size = Some(PhysicalSize::new(width as u32, height as u32));
+            (
+                start,
+                span,
+                width,
+                height,
+                (PET_MENU_ROOT_WIDTH * text_scale * dpi).ceil().min(width),
+            )
+        };
         #[cfg(target_os = "macos")]
-        let (start, span, size, root_width) = (
+        let (start, span, width, height, root_width) = (
             area.position.to_logical::<f64>(dpi),
             area.size.to_logical::<f64>(dpi),
-            LogicalSize::new(config.width, config.height),
+            config.width,
+            config.height,
             PET_MENU_ROOT_WIDTH,
         );
-        (left, expand_left) =
-            place_menu_horizontal(left, size.width, root_width, start.x, span.width);
-        top = fit_menu_axis(top, size.height, start.y, span.height);
-    }
+        anchor.area = Some((start.x, start.y, span.width, span.height));
+        anchor.place(width, height, root_width, false)
+    } else {
+        (point.x, point.y, false)
+    };
 
+    *desktop.pet_menu_anchor.lock().unwrap() = Some(anchor);
+    desktop.pet_menu_layout_seq.fetch_add(1, Ordering::Relaxed);
     desktop
         .pet_menu_expand_left
         .store(expand_left, Ordering::Relaxed);
-    desktop.pet_menu_focused.store(false, Ordering::Relaxed);
 
     let menu = if let Some(existing) = app.get_webview_window("pet-menu") {
+        // Repositioning a key window doesn't emit a second Focused(true).
+        // Keep the first focus event so the next outside click can dismiss it.
         let _ = existing.emit("pet-menu-layout", expand_left);
         existing
     } else {
-        let builder = WebviewWindowBuilder::from_config(app, config)?;
+        desktop.pet_menu_focused.store(false, Ordering::Relaxed);
+        let builder = WebviewWindowBuilder::from_config(app, config)?.title(tr("Pet Menu"));
         #[cfg(windows)]
         let builder = builder.owner(window)?;
         #[cfg(target_os = "macos")]
@@ -1531,14 +2904,138 @@ fn show_pet_menu(window: &WebviewWindow, x: f64, y: f64) -> tauri::Result<()> {
     };
 
     #[cfg(windows)]
-    menu.set_position(PhysicalPosition::new(
-        left.round() as i32,
-        top.round() as i32,
-    ))?;
+    {
+        let target_pos = PhysicalPosition::new(left.round() as i32, top.round() as i32);
+        menu.set_position(target_pos)?;
+        if let Some(size) = target_size {
+            // Re-apply physical size and position after moving to the target monitor so
+            // mixed-DPI monitors and Windows accessibility text scaling never clip submenus.
+            menu.set_size(size)?;
+            menu.set_position(target_pos)?;
+        }
+    }
     #[cfg(target_os = "macos")]
     menu.set_position(LogicalPosition::new(left, top))?;
     menu.show()?;
     menu.set_focus()
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tauri::command]
+pub async fn fit_pet_menu(
+    window: WebviewWindow,
+    width: f64,
+    height: f64,
+    root_width: f64,
+    viewport_width: f64,
+    viewport_height: f64,
+    layout_seq: u64,
+) -> Result<bool, String> {
+    if window.label() != "pet-menu" {
+        return Err(tr("Change size from the pet menu").into());
+    }
+    async_runtime::spawn_blocking(move || {
+        apply_pet_menu_fit(
+            &window,
+            width,
+            height,
+            root_width,
+            viewport_width,
+            viewport_height,
+            layout_seq,
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn apply_pet_menu_fit(
+    menu: &WebviewWindow,
+    width: f64,
+    height: f64,
+    root_width: f64,
+    viewport_width: f64,
+    viewport_height: f64,
+    layout_seq: u64,
+) -> tauri::Result<bool> {
+    #[cfg(target_os = "macos")]
+    use tauri::LogicalPosition;
+    #[cfg(windows)]
+    use tauri::PhysicalSize;
+
+    let app = menu.app_handle();
+    let desktop = app.state::<Desktop>();
+    let _guard = desktop.pet_menu_window.lock().unwrap();
+
+    let fallback_expand = desktop.pet_menu_expand_left.load(Ordering::Relaxed);
+    if desktop.pet_menu_layout_seq.load(Ordering::Relaxed) != layout_seq {
+        return Ok(fallback_expand);
+    }
+
+    let anchor = *desktop.pet_menu_anchor.lock().unwrap();
+    let max_native = anchor.and_then(|a| a.area.map(|(_, _, w, h)| (w, h)));
+    #[cfg(windows)]
+    let min_ratio = anchor.map(|a| a.min_ratio).unwrap_or(1.0);
+    #[cfg(target_os = "macos")]
+    let min_ratio = 1.0;
+
+    #[cfg(windows)]
+    let current_native = {
+        let inner = menu.inner_size()?;
+        (f64::from(inner.width), f64::from(inner.height))
+    };
+    #[cfg(target_os = "macos")]
+    let current_native = {
+        let scale = menu.scale_factor()?;
+        let inner = menu.inner_size()?.to_logical::<f64>(scale);
+        (inner.width, inner.height)
+    };
+
+    let Some((target_w, target_h, target_root_w)) = compute_pet_menu_size(
+        (width, height),
+        (viewport_width, viewport_height),
+        current_native,
+        root_width,
+        min_ratio,
+        max_native,
+    ) else {
+        return Ok(fallback_expand);
+    };
+
+    let (target_pos, expand_left) = if let Some(anchor) = anchor {
+        let (left, top, expand_left) =
+            anchor.place(target_w, target_h, target_root_w, fallback_expand);
+        (Some((left, top)), expand_left)
+    } else {
+        (None, fallback_expand)
+    };
+
+    desktop.pet_menu_layout_seq.fetch_add(1, Ordering::Relaxed);
+    desktop
+        .pet_menu_expand_left
+        .store(expand_left, Ordering::Relaxed);
+
+    #[cfg(windows)]
+    {
+        menu.set_size(PhysicalSize::new(target_w as u32, target_h as u32))?;
+        if let Some((left, top)) = target_pos {
+            menu.set_position(PhysicalPosition::new(
+                left.round() as i32,
+                top.round() as i32,
+            ))?;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        menu.set_size(LogicalSize::new(target_w, target_h))?;
+        if let Some((left, top)) = target_pos {
+            menu.set_position(LogicalPosition::new(left, top))?;
+        }
+    }
+
+    Ok(expand_left)
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -1560,6 +3057,8 @@ pub fn destroy_pet_menu(app: &AppHandle) {
         return;
     };
     let _guard = desktop.pet_menu_window.lock().unwrap();
+    *desktop.pet_menu_anchor.lock().unwrap() = None;
+    desktop.pet_menu_layout_seq.fetch_add(1, Ordering::Relaxed);
     desktop.pet_menu_focused.store(false, Ordering::Relaxed);
     if let Some(menu) = app.get_webview_window("pet-menu") {
         let _ = menu.hide();
@@ -1608,16 +3107,31 @@ fn fit_menu_axis(anchor: f64, size: f64, start: f64, span: f64) -> f64 {
 pub struct PetMenuState {
     paused: bool,
     character: Character,
+    selection: CharacterSelection,
+    selection_version: u64,
+    is_builtin: bool,
+    theme: &'static str,
+    switch_label: String,
+    menu_actions: Vec<MenuActionSummary>,
     expand_left: bool,
+    layout_seq: u64,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 #[tauri::command]
 pub fn pet_menu_state(desktop: State<'_, Desktop>) -> PetMenuState {
+    let meta = resolve_active_menu_metadata(&desktop);
     PetMenuState {
         paused: desktop.paused.load(Ordering::Relaxed),
         character: desktop.file.lock().unwrap().saved.preferences.character,
+        selection: meta.selection,
+        selection_version: meta.selection_version,
+        is_builtin: meta.is_builtin,
+        theme: meta.theme,
+        switch_label: meta.switch_label,
+        menu_actions: meta.menu_actions,
         expand_left: desktop.pet_menu_expand_left.load(Ordering::Relaxed),
+        layout_seq: desktop.pet_menu_layout_seq.load(Ordering::Relaxed),
     }
 }
 
@@ -1625,7 +3139,7 @@ pub fn pet_menu_state(desktop: State<'_, Desktop>) -> PetMenuState {
 #[tauri::command]
 pub fn close_pet_menu(window: WebviewWindow, action: Option<MenuAction>) -> Result<(), String> {
     if window.label() != "pet-menu" {
-        return Err("请从桌宠菜单操作".into());
+        return Err(tr("Use the pet menu for this action").into());
     }
     let app = window.app_handle().clone();
     if let Some(desktop) = app.try_state::<Desktop>() {
@@ -1650,15 +3164,23 @@ pub async fn open_pet_menu(app: AppHandle) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn open_pet_menu(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+pub async fn open_pet_menu(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    _viewport_width: Option<f64>,
+    _viewport_height: Option<f64>,
+) -> Result<(), String> {
     if window.label() != "main" {
-        return Err("请从桌宠打开菜单".into());
+        return Err(tr("Open the menu from the pet").into());
     }
     let menu = window
         .state::<Desktop>()
         .context_menu
-        .get()
-        .ok_or("找不到桌宠菜单")?
+        .lock()
+        .unwrap()
+        .as_ref()
+        .ok_or(tr("Pet menu not found"))?
         .menu
         .clone();
     async_runtime::spawn_blocking(move || {
@@ -1770,7 +3292,7 @@ fn sync_pass_through_hover(app: &AppHandle) {
 mod windows_topmost {
     use std::{
         sync::{
-            atomic::{AtomicBool, AtomicU32, Ordering},
+            atomic::{AtomicBool, Ordering},
             Mutex, OnceLock,
         },
         time::{Duration, Instant},
@@ -1778,8 +3300,7 @@ mod windows_topmost {
 
     use tauri::{async_runtime, AppHandle, Manager, WebviewWindow};
     use windows::Win32::{
-        Foundation::{HWND, RECT},
-        System::Threading::GetCurrentThreadId,
+        Foundation::{GetLastError, SetLastError, ERROR_SUCCESS, HWND, RECT},
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             WindowsAndMessaging::{
@@ -1800,7 +3321,6 @@ mod windows_topmost {
     const MAX_Z_ORDER_WALK: usize = 4096;
 
     static ACTIVE: AtomicBool = AtomicBool::new(false);
-    static MAIN_THREAD_ID: AtomicU32 = AtomicU32::new(0);
     static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
     static FOREGROUND_HOOK: Mutex<Option<isize>> = Mutex::new(None);
     static RETRY_GUARD: Mutex<TopmostRetryGuard> = Mutex::new(TopmostRetryGuard::new());
@@ -1893,24 +3413,38 @@ mod windows_topmost {
             as isize
     }
 
-    fn apply_tool_window_style(hwnd: HWND, force_frame_changed: bool) {
+    fn apply_tool_window_style(hwnd: HWND) {
         unsafe {
+            SetLastError(ERROR_SUCCESS);
             let ex = get_ex_style(hwnd);
-            let desired = (ex | (WS_EX_TOOLWINDOW.0 as isize)) & !(WS_EX_APPWINDOW.0 as isize);
-            let changed = desired != ex;
-            if changed {
-                set_ex_style(hwnd, desired);
+            if ex == 0 {
+                if let Err(error) = GetLastError().ok() {
+                    eprintln!("failed to read pet window extended style: {error}");
+                    return;
+                }
             }
-            if changed || force_frame_changed {
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
+            let desired = (ex | (WS_EX_TOOLWINDOW.0 as isize)) & !(WS_EX_APPWINDOW.0 as isize);
+            if desired == ex {
+                return;
+            }
+
+            SetLastError(ERROR_SUCCESS);
+            if set_ex_style(hwnd, desired) == 0 {
+                if let Err(error) = GetLastError().ok() {
+                    eprintln!("failed to set pet window extended style: {error}");
+                    return;
+                }
+            }
+            if let Err(error) = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            ) {
+                eprintln!("failed to refresh pet window frame: {error}");
             }
         }
     }
@@ -1987,29 +3521,16 @@ mod windows_topmost {
     }
 
     fn run_on_window_thread(window: &WebviewWindow, action: impl FnOnce(HWND) + Send + 'static) {
-        let Ok(hwnd) = window.hwnd() else {
-            return;
-        };
-        let raw = hwnd.0 as isize;
-        let main_tid = MAIN_THREAD_ID.load(Ordering::Relaxed);
-        if main_tid != 0 && unsafe { GetCurrentThreadId() } == main_tid {
-            action(HWND(raw as *mut _));
-        } else {
-            let _ = window.run_on_main_thread(move || {
-                action(HWND(raw as *mut _));
-            });
-        }
-    }
-
-    pub fn configure_tool_window(window: &WebviewWindow) {
-        MAIN_THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
-        if let Ok(hwnd) = window.hwnd() {
-            apply_tool_window_style(hwnd, true);
-        }
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(hwnd) = target.hwnd() {
+                action(hwnd);
+            }
+        });
     }
 
     pub fn ensure_tool_window_style(window: &WebviewWindow) {
-        run_on_window_thread(window, |hwnd| apply_tool_window_style(hwnd, false));
+        run_on_window_thread(window, apply_tool_window_style);
     }
 
     pub fn reassert_topmost(window: &WebviewWindow) {
@@ -2079,7 +3600,6 @@ mod windows_topmost {
     }
 
     pub fn install(app: AppHandle) {
-        MAIN_THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
         let _ = APP_HANDLE.set(app);
         ACTIVE.store(true, Ordering::Release);
         let Ok(mut slot) = FOREGROUND_HOOK.lock() else {
@@ -2114,14 +3634,9 @@ mod windows_topmost {
             .ok()
             .and_then(|mut slot| slot.take());
         if let Some(raw) = hook {
-            let main_tid = MAIN_THREAD_ID.load(Ordering::Relaxed);
-            if main_tid != 0 && unsafe { GetCurrentThreadId() } == main_tid {
+            let _ = app.run_on_main_thread(move || {
                 let _ = unsafe { UnhookWinEvent(HWINEVENTHOOK(raw as *mut _)) };
-            } else {
-                let _ = app.run_on_main_thread(move || {
-                    let _ = unsafe { UnhookWinEvent(HWINEVENTHOOK(raw as *mut _)) };
-                });
-            }
+            });
         }
     }
 
@@ -2227,18 +3742,95 @@ mod windows_topmost {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn camera_timing_defaults_and_validation() {
+        let partial: Preferences =
+            serde_json::from_str(r#"{"cameraTiming":{"idleSeconds":30}}"#).unwrap();
+        assert_eq!(partial.camera_timing.idle_seconds, 30);
+        assert_eq!(partial.camera_timing.notice_seconds, 3);
+        let legacy: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.camera_timing, CameraTiming::default());
+        assert!(CameraTiming::default().is_valid());
+        assert!(!CameraTiming {
+            idle_seconds: 1,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+        assert!(!CameraTiming {
+            notice_seconds: 61,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+        assert_eq!(partial.camera_timing.doze_seconds, 20);
+        assert!(!partial.camera_timing.boss_mode, "boss mode is opt-in");
+        assert!(!CameraTiming {
+            doze_seconds: 4,
+            ..CameraTiming::default()
+        }
+        .is_valid());
+    }
+
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restores_mixed_scale_layouts_and_detects_removed_screens() {
+        let visible = |saved, scale, x, y| {
+            visible_on_screen(
+                saved,
+                LogicalSize::new(336.0, 280.0),
+                scale,
+                PhysicalPosition::new(x, y),
+                tauri::PhysicalSize::new(1920, 1080),
+            )
+        };
+        // A 2x window on a display to the left moves to a 1x backing scale.
+        let left = Position {
+            x: -2000,
+            y: 360,
+            scale: Some(2.0),
+        };
+        let at = visible(left, 1.0, -1920, 0).unwrap();
+        assert_eq!((at.x, at.y), (-1000.0, 180.0));
+        assert!(visible(left, 2.0, 0, 0).is_none());
+        let right = Position {
+            x: 1450,
+            y: 50,
+            scale: Some(1.0),
+        };
+        assert!(visible(right, 2.0, 0, 0).is_none());
+        assert!(visible(right, 2.0, 1920, 0).is_some());
+        let above = Position {
+            x: 0,
+            y: -300,
+            scale: Some(1.0),
+        };
+        assert!(visible(above, 1.0, 0, -1080).is_some());
+        let legacy: Position = serde_json::from_str(r#"{"x":200,"y":100}"#).unwrap();
+        assert_eq!(visible(legacy, 2.0, 0, 0).unwrap().x, 100.0);
+        assert!(visible(Position { x: 1870, ..legacy }, 1.0, 0, 0).is_some());
+        assert!(visible(Position { x: 1871, ..legacy }, 1.0, 0, 0).is_none());
+    }
 
     #[test]
     fn saved_settings_defaults_and_round_trips_click_through() {
         let legacy: SavedSettings = serde_json::from_str("{}").unwrap();
         assert!(!legacy.click_through);
+        assert!(!legacy.preferences.headphones);
         assert_eq!(legacy.preferences.update_mode, UpdateMode::Manual);
+        assert_eq!(legacy.preferences.rest_reminder, RestReminder::default());
         assert_eq!(legacy.ignored_update_version, None);
 
+        let rest_reminder = RestReminder {
+            enabled: true,
+            minutes: 45,
+            condition: RestReminderCondition::Interval,
+        };
         let saved = SavedSettings {
             preferences: Preferences {
+                headphones: true,
                 update_mode: UpdateMode::Auto,
+                rest_reminder,
                 ..Default::default()
             },
             click_through: true,
@@ -2248,7 +3840,9 @@ mod tests {
         let encoded = serde_json::to_vec(&saved).unwrap();
         let decoded: SavedSettings = serde_json::from_slice(&encoded).unwrap();
         assert!(decoded.click_through);
+        assert!(decoded.preferences.headphones);
         assert_eq!(decoded.preferences.update_mode, UpdateMode::Auto);
+        assert_eq!(decoded.preferences.rest_reminder, rest_reminder);
         assert_eq!(decoded.ignored_update_version.as_deref(), Some("0.2.0"));
     }
 
@@ -2321,20 +3915,84 @@ mod tests {
         assert_eq!(fit_menu_axis(200.0, 234.0, 0.0, 1080.0), 200.0);
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn computes_pet_menu_size_for_text_scaling_and_dpi_mismatch() {
+        // Windows 125% text scale zooms WebView2 viewport (426 -> 340.8) while HWND stays 426x234.
+        assert_eq!(
+            compute_pet_menu_size(
+                (426.0, 234.0),
+                (340.8, 187.2),
+                (426.0, 234.0),
+                180.0,
+                1.0,
+                Some((1920.0, 1040.0)),
+            ),
+            Some((533.0, 293.0, 225.0))
+        );
+        // Font inflation grows CSS menu width/height without zooming viewport on 150% DPI monitor.
+        assert_eq!(
+            compute_pet_menu_size(
+                (540.0, 290.0),
+                (639.0, 351.0),
+                (959.0, 527.0),
+                215.0,
+                1.5,
+                Some((2560.0, 1400.0)),
+            ),
+            Some((811.0, 436.0, 323.0))
+        );
+        // Stale viewport (639x351) after window already shrank to 437x292 never scales below min_ratio.
+        assert_eq!(
+            compute_pet_menu_size(
+                (437.0, 292.0),
+                (639.0, 351.0),
+                (437.0, 292.0),
+                180.0,
+                1.0,
+                Some((1920.0, 1040.0)),
+            ),
+            Some((437.0, 292.0, 180.0))
+        );
+        // Clamps cleanly to monitor work area on very small screens.
+        assert_eq!(
+            compute_pet_menu_size(
+                (600.0, 400.0),
+                (300.0, 200.0),
+                (600.0, 400.0),
+                240.0,
+                1.0,
+                Some((800.0, 600.0)),
+            ),
+            Some((800.0, 600.0, 480.0))
+        );
+        assert_eq!(
+            compute_pet_menu_size(
+                (426.0, 234.0),
+                (0.0, 234.0),
+                (426.0, 234.0),
+                180.0,
+                1.0,
+                None,
+            ),
+            None
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn formats_linux_context_menu_labels() {
-        assert_eq!(switch_character_label(Character::一二), "让布布交班");
-        assert_eq!(switch_character_label(Character::布布), "让一二交班");
-        assert_eq!(exclusive_interact_label(Character::一二), "补妆");
-        assert_eq!(exclusive_interact_label(Character::布布), "抠鼻屎");
+        assert_eq!(switch_character_label(Character::一二), "Hand Over to Bubu");
+        assert_eq!(switch_character_label(Character::布布), "Hand Over to Yier");
+        assert_eq!(exclusive_interact_label(Character::一二), "Touch Up Makeup");
+        assert_eq!(exclusive_interact_label(Character::布布), "Pick Nose");
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn formats_tray_click_through_labels() {
-        assert_eq!(click_through_label(false), "开启鼠标穿透");
-        assert_eq!(click_through_label(true), "关闭鼠标穿透");
+        assert_eq!(click_through_label(false), "Enable Click-Through");
+        assert_eq!(click_through_label(true), "Disable Click-Through");
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -2384,6 +4042,45 @@ mod tests {
             menu_action_for_id("interact-exclusive", true, false, false, Character::布布),
             Some(MenuAction::Interact(PetInteraction::NosePick))
         );
+        // Verify unconfigured color/model omits optional fields in JSON while configured ones persist
+        let unconfigured = SavedAccessoryState { enabled: true, model: None, variant: None };
+        let unconfigured_json = serde_json::to_string(&unconfigured).unwrap();
+        assert!(!unconfigured_json.contains("variant"));
+        assert!(!unconfigured_json.contains("model"));
+        let configured = SavedAccessoryState {
+            enabled: true,
+            model: Some("airpodsMax".into()),
+            variant: Some("starlight".into()),
+        };
+        let configured_json = serde_json::to_string(&configured).unwrap();
+        assert!(configured_json.contains("\"model\":\"airpodsMax\""));
+        assert!(configured_json.contains("\"variant\":\"starlight\""));
+        let pref_toggle: PreferenceChange = serde_json::from_str(
+            r#"{"kind":"accessory","value":{"accessoryId":"airpodsMax","enabled":true}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            pref_toggle,
+            PreferenceChange::Accessory(AccessoryPreferenceChange {
+                ref accessory_id,
+                enabled: true,
+                model: None,
+                variant: None,
+            }) if accessory_id == "airpodsMax"
+        ));
+        let pref_color: PreferenceChange = serde_json::from_str(
+            r#"{"kind":"accessory","value":{"accessoryId":"airpodsMax","enabled":true,"variant":"orange"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            pref_color,
+            PreferenceChange::Accessory(AccessoryPreferenceChange {
+                ref accessory_id,
+                enabled: true,
+                model: None,
+                ref variant,
+            }) if accessory_id == "airpodsMax" && variant.as_deref() == Some("orange")
+        ));
         assert_eq!(
             menu_action_for_id("visibility", true, false, false, Character::一二),
             Some(MenuAction::Hide)
@@ -2462,5 +4159,389 @@ mod tests {
         // Explicit reset restores budget for the same window.
         guard.reset();
         assert!(guard.should_reassert(fg_b, false, t0 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn migrates_legacy_settings_and_recovers_malformed_or_missing_character_selection() {
+        use crate::character_packs::archive::build_test_zip;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "yierbubu-d3-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let store = CharacterPackStore::new(root.join("character-packs"));
+
+        // 1. Legacy file with only preferences.character set to Bubu (persisted as the Chinese name)
+        let legacy_path = root.join("legacy-bubu.json");
+        fs::write(
+            &legacy_path,
+            r#"{
+              "preferences": {
+                "character": "布布",
+                "scale": 80,
+                "opacity": 75,
+                "alwaysOnTop": false,
+                "keyProjection": true,
+                "devicesFacePet": true,
+                "keyboardLayout": "104",
+                "updateMode": "auto",
+                "restReminder": { "enabled": true, "minutes": 45, "condition": "interval" }
+              },
+              "position": { "x": 120, "y": 240 },
+              "click_through": true,
+              "ignored_update_version": "0.3.0"
+            }"#,
+        )
+        .unwrap();
+        let mut legacy = SettingsFile::load(legacy_path);
+        let res = resolve_saved_selection(&mut legacy.saved, &store);
+        assert_eq!(effective_saved_selection(&legacy.saved), CharacterSelection::builtin_bubu());
+        assert_eq!(res.fallback_reason, None);
+        assert!(!res.repaired);
+        assert_eq!(legacy.saved.preferences.scale, 80);
+        assert_eq!(legacy.saved.preferences.opacity, 75);
+        assert!(legacy.saved.click_through);
+        assert_eq!(legacy.saved.position.unwrap().x, 120);
+
+        // 2. Malformed characterSelection must NOT drop scale/position/click_through/restReminder!
+        let malformed_path = root.join("malformed-selection.json");
+        fs::write(
+            &malformed_path,
+            r#"{
+              "preferences": {
+                "character": "布布",
+                "scale": 120,
+                "opacity": 65,
+                "keyProjection": true,
+                "devicesFacePet": true,
+                "keyboardLayout": "98",
+                "updateMode": "auto",
+                "restReminder": { "enabled": true, "minutes": 20, "condition": "interval" }
+              },
+              "characterSelection": { "packId": "../evil", "memberId": 42 },
+              "position": { "x": 310, "y": 420 },
+              "click_through": true
+            }"#,
+        )
+        .unwrap();
+        let mut malformed = SettingsFile::load(malformed_path);
+        let res = resolve_saved_selection(&mut malformed.saved, &store);
+        assert_eq!(effective_saved_selection(&malformed.saved), CharacterSelection::builtin_bubu());
+        assert!(res.fallback_reason.is_some());
+        assert!(res.repaired);
+        assert_eq!(malformed.saved.preferences.scale, 120);
+        assert_eq!(malformed.saved.preferences.opacity, 65);
+        assert!(malformed.saved.preferences.key_projection);
+        assert!(malformed.saved.preferences.devices_face_pet);
+        assert!(malformed.saved.preferences.rest_reminder.enabled);
+        assert_eq!(malformed.saved.preferences.rest_reminder.minutes, 20);
+        assert!(malformed.saved.click_through);
+        assert_eq!(malformed.saved.position.unwrap().y, 420);
+
+        // 3. Valid external selection round-trips across restart, keeping legacy character untouched
+        let fixture_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("character-packs")
+            .join("sprouts-full");
+        let zip_bytes = build_test_zip(&[
+            ("manifest.json", &fs::read(fixture_dir.join("manifest.json")).unwrap(), None),
+            ("characters/a.json", &fs::read(fixture_dir.join("characters/a.json")).unwrap(), None),
+            ("characters/b.json", &fs::read(fixture_dir.join("characters/b.json")).unwrap(), None),
+        ]);
+        let ybpack = root.join("sprouts.ybpack");
+        fs::write(&ybpack, zip_bytes).unwrap();
+        store.install_from_archive(&ybpack).unwrap();
+
+        let ext_path = root.join("external-selection.json");
+        let mut ext_file = SettingsFile::load(ext_path.clone());
+        ext_file.saved.preferences.character = Character::布布;
+        ext_file.saved.preferences.opacity = 85;
+        ext_file.saved.character_selection = RawSelectionField::Valid(CharacterSelection {
+            pack_id: "example.sprouts".into(),
+            member_id: "leaf".into(),
+        });
+        ext_file.save().unwrap();
+
+        // Check camelCase serialization field names match desktopApi.ts
+        let raw_json: serde_json::Value =
+            serde_json::from_slice(&fs::read(&ext_path).unwrap()).unwrap();
+        assert_eq!(raw_json["characterSelection"]["packId"], "example.sprouts");
+        assert_eq!(raw_json["characterSelection"]["memberId"], "leaf");
+        assert_eq!(raw_json["preferences"]["character"], "布布");
+
+        // Reload after restart -> external selection active, no fallback
+        let mut reloaded = SettingsFile::load(ext_path.clone());
+        let res = resolve_saved_selection(&mut reloaded.saved, &store);
+        let reloaded_sel = effective_saved_selection(&reloaded.saved);
+        assert_eq!(reloaded_sel.pack_id, "example.sprouts");
+        assert_eq!(reloaded_sel.member_id, "leaf");
+        assert_eq!(res.fallback_reason, None);
+        assert!(!res.repaired);
+
+        // 4. Uninstall pack while app is offline -> next startup falls back to Bubu with reason & preserves opacity
+        store
+            .uninstall_pack("example.sprouts", &CharacterSelection::builtin_yier())
+            .unwrap();
+        let mut after_delete = SettingsFile::load(ext_path);
+        let res = resolve_saved_selection(&mut after_delete.saved, &store);
+        assert_eq!(effective_saved_selection(&after_delete.saved), CharacterSelection::builtin_bubu());
+        assert!(res.fallback_reason.as_deref().unwrap_or("").contains("example.sprouts"));
+        assert!(res.repaired);
+        assert_eq!(after_delete.saved.preferences.opacity, 85);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn checks_exit_animation_presence_and_dynamic_menu_action_ids() {
+        use crate::character_packs::archive::build_test_zip;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("yierbubu-e1e3-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let store = CharacterPackStore::new(root.join("character-packs"));
+
+        // Builtin members have registered exit animations.
+        assert!(selection_has_exit_animation(
+            &CharacterSelection::builtin_yier(),
+            &store
+        ));
+        assert!(selection_has_exit_animation(
+            &CharacterSelection::builtin_bubu(),
+            &store
+        ));
+
+        // Zero-registration external pack has NO exit animation -> skips 2850ms wait & show.
+        let zero_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("character-packs")
+            .join("zero-registration-omitted");
+        let zip_bytes = build_test_zip(&[
+            ("manifest.json", &fs::read(zero_dir.join("manifest.json")).unwrap(), None),
+            ("characters/a.json", &fs::read(zero_dir.join("characters/a.json")).unwrap(), None),
+            ("characters/b.json", &fs::read(zero_dir.join("characters/b.json")).unwrap(), None),
+        ]);
+        let ybpack = root.join("zero.ybpack");
+        fs::write(&ybpack, zip_bytes).unwrap();
+        store.install_from_archive(&ybpack).unwrap();
+        assert!(!selection_has_exit_animation(
+            &CharacterSelection {
+                pack_id: "example.zero.omitted".into(),
+                member_id: "leaf".into(),
+            },
+            &store
+        ));
+        assert_eq!(
+            exit_animation_timeout_ms(&CharacterSelection::builtin_yier(), &store),
+            Some(2850)
+        );
+        assert_eq!(
+            exit_animation_timeout_ms(
+                &CharacterSelection {
+                    pack_id: "example.zero.omitted".into(),
+                    member_id: "leaf".into(),
+                },
+                &store
+            ),
+            None
+        );
+
+        // External member with declared G3 exit durationMs = 1100 -> timeout = 1250ms; partner without exit -> None.
+        let custom_exit_manifest = serde_json::to_vec(&serde_json::json!({
+            "apiVersion": 1,
+            "id": "example.g3exit",
+            "name": "Exit Duration Test Pack",
+            "version": "1.0.0",
+            "author": "Tester",
+            "members": [
+                {
+                    "id": "leaf",
+                    "name": "Leaf",
+                    "model": "characters/a.json",
+                    "actions": [{
+                        "id": "bye",
+                        "triggers": [{ "type": "exit" }],
+                        "behavior": {
+                            "durationMs": 1100,
+                            "target": "head.y",
+                            "keyframes": [[0, 0], [1100, 70]]
+                        }
+                    }]
+                },
+                { "id": "bud", "name": "Sprout", "model": "characters/b.json" }
+            ]
+        }))
+        .unwrap();
+        let g3_zip = build_test_zip(&[
+            ("manifest.json", &custom_exit_manifest, None),
+            ("characters/a.json", &fs::read(zero_dir.join("characters/a.json")).unwrap(), None),
+            ("characters/b.json", &fs::read(zero_dir.join("characters/b.json")).unwrap(), None),
+        ]);
+        let g3_path = root.join("g3exit.ybpack");
+        fs::write(&g3_path, g3_zip).unwrap();
+        store.install_from_archive(&g3_path).unwrap();
+        assert_eq!(
+            exit_animation_timeout_ms(
+                &CharacterSelection {
+                    pack_id: "example.g3exit".into(),
+                    member_id: "leaf".into(),
+                },
+                &store
+            ),
+            Some(1250)
+        );
+        assert_eq!(
+            exit_animation_timeout_ms(
+                &CharacterSelection {
+                    pack_id: "example.g3exit".into(),
+                    member_id: "bud".into(),
+                },
+                &store
+            ),
+            None
+        );
+
+        // Dynamic Linux native menu IDs carry selection_version to drop stale events.
+        assert_eq!(
+            menu_action_for_id("act:7:nod", true, false, false, Character::一二),
+            Some(MenuAction::InteractAction {
+                action_id: "nod".into(),
+                selection_version: 7,
+            })
+        );
+        assert_eq!(
+            menu_action_for_id("act:notanumber:nod", true, false, false, Character::一二),
+            None
+        );
+
+        // Frontend custom menu JSON payload matches Rust MenuAction::InteractAction.
+        let parsed: MenuAction = serde_json::from_str(
+            r#"{ "interactAction": { "actionId": "bloom", "selectionVersion": 12 } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed,
+            MenuAction::InteractAction {
+                action_id: "bloom".into(),
+                selection_version: 12,
+            }
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn falls_back_cleanly_when_active_pack_model_is_corrupted_on_disk_at_restart() {
+        use crate::character_packs::archive::build_test_zip;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "yierbubu-f2-corrupt-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let store_dir = root.join("character-packs");
+        let store = CharacterPackStore::new(store_dir.clone());
+
+        let pack_fixture = |name: &str, out: &str| {
+            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("tests")
+                .join("fixtures")
+                .join("character-packs")
+                .join(name);
+            let bytes = build_test_zip(&[
+                ("manifest.json", &fs::read(dir.join("manifest.json")).unwrap(), None),
+                ("characters/a.json", &fs::read(dir.join("characters/a.json")).unwrap(), None),
+                ("characters/b.json", &fs::read(dir.join("characters/b.json")).unwrap(), None),
+            ]);
+            let dest = root.join(out);
+            fs::write(&dest, bytes).unwrap();
+            dest
+        };
+
+        let sprouts_zip = pack_fixture("sprouts-full", "sprouts.ybpack");
+        let zero_zip = pack_fixture("zero-registration-omitted", "zero.ybpack");
+        store.install_from_archive(&sprouts_zip).unwrap();
+        store.install_from_archive(&zero_zip).unwrap();
+
+        // Persist active external pack plus custom user settings & position.
+        let settings_path = root.join("desktop.json");
+        let mut settings = SettingsFile::load(settings_path.clone());
+        settings.saved.preferences.character = Character::布布;
+        settings.saved.preferences.opacity = 70;
+        settings.saved.preferences.scale = 115;
+        settings.saved.preferences.keyboard_layout = KeyboardLayout::Layout108;
+        settings.saved.preferences.rest_reminder.enabled = true;
+        settings.saved.preferences.rest_reminder.minutes = 40;
+        settings.saved.position = Some(Position {
+            x: 222,
+            y: 333,
+            #[cfg(target_os = "macos")]
+            scale: None,
+        });
+        settings.saved.click_through = true;
+        settings.saved.character_selection = RawSelectionField::Valid(CharacterSelection {
+            pack_id: "example.sprouts".into(),
+            member_id: "leaf".into(),
+        });
+        settings.save().unwrap();
+
+        // Corrupt active pack's characters/a.json on disk and plant a stale interrupted install dir.
+        let active_model = store_dir
+            .join("packs")
+            .join("pack_.example.sprouts")
+            .join("characters")
+            .join("a.json");
+        fs::write(&active_model, b"{truncated model json").unwrap();
+        fs::create_dir_all(store_dir.join("packs").join(".tmp-interrupted")).unwrap();
+
+        // Simulate app restart.
+        let restarted_store = CharacterPackStore::new(store_dir.clone());
+        assert!(!store_dir.join("packs").join(".tmp-interrupted").exists());
+        let mut restarted_settings = SettingsFile::load(settings_path);
+        let res = resolve_saved_selection(&mut restarted_settings.saved, &restarted_store);
+
+        assert_eq!(effective_saved_selection(&restarted_settings.saved), CharacterSelection::builtin_bubu());
+        assert!(res.repaired);
+        assert!(res
+            .fallback_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("example.sprouts"));
+        // All unrelated preferences and window position stay untouched.
+        assert_eq!(restarted_settings.saved.preferences.opacity, 70);
+        assert_eq!(restarted_settings.saved.preferences.scale, 115);
+        assert!(matches!(
+            restarted_settings.saved.preferences.keyboard_layout,
+            KeyboardLayout::Layout108
+        ));
+        assert!(restarted_settings.saved.preferences.rest_reminder.enabled);
+        assert_eq!(restarted_settings.saved.preferences.rest_reminder.minutes, 40);
+        assert_eq!(restarted_settings.saved.position.unwrap().x, 222);
+        assert_eq!(restarted_settings.saved.position.unwrap().y, 333);
+        assert!(restarted_settings.saved.click_through);
+        // Other healthy installed pack remains completely intact & loadable.
+        assert!(restarted_store.load_pack_data("example.zero.omitted").is_ok());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

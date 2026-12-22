@@ -204,6 +204,17 @@ h1 {
   --key-rise: min(10cqw, 64px);
 }
 
+#rest-reminder-acknowledge {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .key-projection-origin {
   position: absolute;
   --keycap-scale: 1.8;
@@ -285,4 +296,22 @@ h1 {
   0% { opacity: .95; }
   45% { opacity: .8; }
   100% { opacity: 0; }
+}
+
+/* Eye-tracking calibration: "Look at me!" above the pet while it hops around the screens. */
+#gaze-calibration {
+  position: fixed;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fff7ec;
+  border: 2px solid #c4643f;
+  color: #5a3a2c;
+  font: 600 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgb(90 58 44 / 0.2);
 }

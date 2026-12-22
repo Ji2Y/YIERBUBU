@@ -9,7 +9,9 @@ use tauri::{
     ipc::{InvokeBody, Request},
     WebviewWindow,
 };
-use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+use webkit2gtk::WebViewExt;
+
+use crate::i18n::tr;
 
 struct Frame {
     surface: ImageSurface,
@@ -22,13 +24,18 @@ thread_local! {
     static FRAME: RefCell<Option<Frame>> = const { RefCell::new(None) };
 }
 
-pub fn install(window: &WebviewWindow) -> tauri::Result<()> {
-    window.with_webview(|view| {
+pub fn install(window: &WebviewWindow, use_native_frames: bool) -> tauri::Result<()> {
+    window.with_webview(move |view| {
         let view = view.inner();
         if let Some(settings) = WebViewExt::settings(&view) {
-            // Keep WebKit's own draw on Cairo; a queued GL draw could otherwise
-            // be composited after the native frame.
-            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+            // WebKitGTK's accelerated canvas can drop filled paths on virtual GPUs.
+            // The runtime property is available from WebKitGTK 2.46 onward.
+            if settings.find_property("enable-2d-canvas-acceleration").is_some() {
+                settings.set_property("enable-2d-canvas-acceleration", false);
+            }
+        }
+        if !use_native_frames {
+            return;
         }
         view.connect_local("draw", true, |values| {
             let widget = values[0].get::<gtk::Widget>().expect("GTK draw widget");
@@ -73,16 +80,16 @@ impl Frame {
 #[tauri::command]
 pub fn present_pet_frame(window: WebviewWindow, request: Request<'_>) -> Result<(), String> {
     if window.label() != "main" || crate::pet_input::linux::is_wayland() {
-        return Err("桌宠原生帧仅支持 X11 主窗口".into());
+        return Err(tr("Native pet frames are only supported on the X11 main window").into());
     }
     let InvokeBody::Raw(data) = request.body() else {
-        return Err("缺少原始帧数据".into());
+        return Err(tr("Missing raw frame data").into());
     };
     let frame = if data.is_empty() {
         None
     } else {
         let [w0, w1, w2, w3, h0, h1, h2, h3, opacity, pixels @ ..] = data.as_slice() else {
-            return Err("桌宠帧头不完整".into());
+            return Err(tr("Pet frame header is incomplete").into());
         };
         let width = u32::from_le_bytes([*w0, *w1, *w2, *w3]);
         let height = u32::from_le_bytes([*h0, *h1, *h2, *h3]);
@@ -91,7 +98,7 @@ pub fn present_pet_frame(window: WebviewWindow, request: Request<'_>) -> Result<
             || pixels.len() != (width * height * 4) as usize
             || *opacity > 100
         {
-            return Err("桌宠帧尺寸或透明度无效".into());
+            return Err(tr("Pet frame size or opacity is invalid").into());
         }
 
         let mut pixels = pixels.to_vec();

@@ -9,21 +9,21 @@ const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 
 function printUsage() {
-  console.log(`用法:
-  node scripts/generate-updater-manifests.mjs --dir <产物目录> [选项]
+  console.log(`Usage:
+  node scripts/generate-updater-manifests.mjs --dir <artifact-dir> [options]
 
-选项:
-  --dir <path>           包含三端安装包及对应 .sig 文件的目录（会递归扫描）
-  --out <path>           清单输出目录（默认与 --dir 相同）
-  --version <x.y.z>      版本号（默认读取 package.json 中的 version）
-  --tag <vX.Y.Z>         Release Tag（默认 v<version>）
-  --notes <text>         更新说明文本
-  --notes-file <path>    从文件读取更新说明（优先于 --notes）
-  --github-repo <o/r>    GitHub 仓库（默认 RedIce007/YIERBUBU）
-  --gitcode-repo <o/r>   GitCode 仓库（默认 RedIce007/YIERBUBU）
-  --sync-repo            同时把 latest-gitcode.json 写入仓库 updater/latest-gitcode.json
-  --allow-partial        允许仅包含部分平台产物（默认要求三端齐全）
-  -h, --help             显示帮助
+Options:
+  --dir <path>           Directory containing the installers for all three platforms and their .sig files (scanned recursively)
+  --out <path>           Manifest output directory (default: same as --dir)
+  --version <x.y.z>      Version number (default: version from package.json)
+  --tag <vX.Y.Z>         Release tag (default: v<version>)
+  --notes <text>         Release notes text
+  --notes-file <path>    Read release notes from a file (takes precedence over --notes)
+  --github-repo <o/r>    GitHub repo (default: RedIce007/YIERBUBU)
+  --gitcode-repo <o/r>   GitCode repo (default: RedIce007/YIERBUBU)
+  --sync-repo            Also write latest-gitcode.json to updater/latest-gitcode.json in the repo
+  --allow-partial        Allow artifacts for only some platforms (default: all three required)
+  -h, --help             Show help
 `);
 }
 
@@ -53,7 +53,7 @@ function parseArgs(argv) {
     } else if (arg.startsWith('--')) {
       const value = argv[i + 1];
       if (value === undefined) {
-        throw new Error(`参数 ${arg} 缺少取值`);
+        throw new Error(`Option ${arg} is missing a value`);
       }
       i += 1;
       switch (arg) {
@@ -82,10 +82,10 @@ function parseArgs(argv) {
           args.gitcodeRepo = value;
           break;
         default:
-          throw new Error(`未知参数: ${arg}`);
+          throw new Error(`Unknown option: ${arg}`);
       }
     } else {
-      throw new Error(`无法识别的参数: ${arg}`);
+      throw new Error(`Unrecognized argument: ${arg}`);
     }
   }
   return args;
@@ -108,16 +108,16 @@ function findArtifactPair(files, matcher, label) {
   const artifacts = files.filter((file) => matcher(path.basename(file)));
   if (artifacts.length === 0) return null;
   if (artifacts.length > 1) {
-    throw new Error(`找到多个 ${label} 产物，请只保留当前版本:\n  ${artifacts.join('\n  ')}`);
+    throw new Error(`Found multiple ${label} artifacts; keep only the current version:\n  ${artifacts.join('\n  ')}`);
   }
   const artifact = artifacts[0];
   const sigPath = `${artifact}.sig`;
   if (!fs.existsSync(sigPath)) {
-    throw new Error(`缺少签名文件: ${sigPath}`);
+    throw new Error(`Missing signature file: ${sigPath}`);
   }
   const signature = fs.readFileSync(sigPath, 'utf8').trim();
   if (!signature) {
-    throw new Error(`签名文件为空: ${sigPath}`);
+    throw new Error(`Signature file is empty: ${sigPath}`);
   }
   return {
     fileName: path.basename(artifact),
@@ -159,19 +159,19 @@ function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.dir) {
     printUsage();
-    throw new Error('必须指定 --dir <产物目录>');
+    throw new Error('--dir <artifact-dir> is required');
   }
 
   const inputDir = path.resolve(args.dir);
   if (!fs.existsSync(inputDir) || !fs.statSync(inputDir).isDirectory()) {
-    throw new Error(`目录不存在: ${inputDir}`);
+    throw new Error(`Directory does not exist: ${inputDir}`);
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   const rawVersion = (args.version || pkg.version || '').trim();
   const version = rawVersion.replace(/^v/i, '');
   if (!version) {
-    throw new Error('未能解析版本号，请通过 --version 指定');
+    throw new Error('Could not determine the version; specify it with --version');
   }
   const tag = (args.tag || `v${version}`).trim();
   const notes = args.notesFile
@@ -191,10 +191,10 @@ function main() {
   if (!pairs.linux) missing.push('Ubuntu (*.deb + .sig)');
 
   if (missing.length > 0 && !args.allowPartial) {
-    throw new Error(`缺少以下平台产物或签名（如仅测试部分平台可加 --allow-partial）:\n  - ${missing.join('\n  - ')}`);
+    throw new Error(`Missing artifacts or signatures for the following platforms (add --allow-partial to test only some platforms):\n  - ${missing.join('\n  - ')}`);
   }
   if (!pairs.windows && !pairs.macos && !pairs.linux) {
-    throw new Error('未在目录中找到任何可用更新产物');
+    throw new Error('No usable update artifacts found in the directory');
   }
 
   const pubDate = new Date().toISOString();
@@ -223,20 +223,20 @@ function main() {
   fs.writeFileSync(githubOut, `${JSON.stringify(githubManifest, null, 2)}\n`, 'utf8');
   fs.writeFileSync(gitcodeOut, `${JSON.stringify(gitcodeManifest, null, 2)}\n`, 'utf8');
 
-  console.log(`已生成 GitHub 清单:  ${githubOut}`);
-  console.log(`已生成 GitCode 清单: ${gitcodeOut}`);
+  console.log(`Generated GitHub manifest:  ${githubOut}`);
+  console.log(`Generated GitCode manifest: ${gitcodeOut}`);
 
   if (args.syncRepo) {
     const repoGitcodePath = path.join(repoRoot, 'updater', 'latest-gitcode.json');
     fs.mkdirSync(path.dirname(repoGitcodePath), { recursive: true });
     fs.writeFileSync(repoGitcodePath, `${JSON.stringify(gitcodeManifest, null, 2)}\n`, 'utf8');
-    console.log(`已同步写入仓库路径: ${repoGitcodePath}`);
+    console.log(`Also wrote to repo path: ${repoGitcodePath}`);
   }
 }
 
 try {
   main();
 } catch (error) {
-  console.error(`生成清单失败: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`Failed to generate manifests: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }

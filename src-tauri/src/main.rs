@@ -2,7 +2,9 @@
 
 use tauri::Manager;
 
+mod character_packs;
 mod desktop;
+mod i18n;
 #[cfg(target_os = "linux")]
 mod linux_presentation;
 #[cfg(target_os = "macos")]
@@ -16,10 +18,33 @@ mod pet_input;
 mod updater;
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    {
+        // Virtual GPUs can corrupt paths and controls with Skia's GPU rasterizer.
+        if std::env::var_os("WEBKIT_SKIA_ENABLE_CPU_RENDERING").is_none() {
+            std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
+        }
+        // X11 presents frames through GTK/Cairo. Select this mode before any WebView
+        // is created, as changing the compositing policy mid-load can kill WebKit.
+        if !pet_input::linux::is_wayland()
+            && std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none()
+        {
+            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        }
+    }
+
     #[cfg(windows)]
-    if let Err(error) = game_mode::prepare_startup() {
-        eprintln!("failed to start Windows game mode: {error}");
-        std::process::exit(1);
+    {
+        let panic_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            game_mode::log_startup("panic", info);
+            game_mode::request_startup_retry();
+            panic_hook(info);
+        }));
+        if let Err(error) = game_mode::prepare_startup() {
+            game_mode::fail_startup("prepare game mode", &error);
+        }
+        game_mode::log_startup("Tauri build", "begin");
     }
 
     let builder = tauri::Builder::default()
@@ -36,11 +61,35 @@ fn main() {
     #[cfg(windows)]
     let builder = builder.device_event_filter(tauri::DeviceEventFilter::Always);
 
-    let app = builder
-        .setup(desktop::setup)
+    let build = builder
+        .setup(|app| {
+            #[cfg(windows)]
+            game_mode::log_startup("desktop setup", "begin");
+            let result = desktop::setup(app);
+            #[cfg(windows)]
+            {
+                if let Err(error) = &result {
+                    game_mode::fail_startup("desktop setup", error.as_ref());
+                }
+                game_mode::finish_startup();
+                game_mode::log_startup("desktop setup", "ok");
+            }
+            result
+        })
         .invoke_handler(tauri::generate_handler![
             desktop::get_pet_settings,
+            desktop::pet_screen_geometry,
+            desktop::move_pet_window,
+            desktop::request_gaze_calibration,
             desktop::set_pet_preference,
+            desktop::request_character_selection,
+            desktop::set_character_selection,
+            desktop::confirm_pet_exit,
+            desktop::pick_character_pack_file,
+            desktop::list_character_packs,
+            desktop::install_character_pack,
+            desktop::uninstall_character_pack,
+            desktop::load_character_pack,
             desktop::set_autostart,
             desktop::open_pet_settings,
             desktop::open_pet_menu,
@@ -56,6 +105,8 @@ fn main() {
             game_mode::restart_in_game_mode,
             #[cfg(any(windows, target_os = "macos"))]
             desktop::pet_menu_state,
+            #[cfg(any(windows, target_os = "macos"))]
+            desktop::fit_pet_menu,
             #[cfg(any(windows, target_os = "macos"))]
             desktop::close_pet_menu,
             #[cfg(target_os = "macos")]
@@ -81,6 +132,13 @@ fn main() {
             }
             if window.label() == "main" {
                 match event {
+                    #[cfg(target_os = "macos")]
+                    tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                        // A backing-scale change need not include a move in screen points.
+                        if let Ok(at) = window.outer_position() {
+                            desktop::remember_position(window.app_handle(), at);
+                        }
+                    }
                     tauri::WindowEvent::Moved(position) => {
                         desktop::remember_position(window.app_handle(), *position);
                     }
@@ -114,8 +172,13 @@ fn main() {
                 }
             }
         })
-        .build(tauri::generate_context!())
-        .expect("failed to build YIERBUBU");
+        .build(tauri::generate_context!());
+    #[cfg(windows)]
+    let app = build.unwrap_or_else(|error| game_mode::fail_startup("Tauri build", &error));
+    #[cfg(windows)]
+    game_mode::log_startup("Tauri build", "ok");
+    #[cfg(not(windows))]
+    let app = build.expect("failed to build YIERBUBU");
     #[cfg(target_os = "macos")]
     let app = desktop::with_launch_policy(app);
     app.run(|app, event| {

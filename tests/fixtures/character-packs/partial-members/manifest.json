@@ -1,0 +1,116 @@
+{
+  "apiVersion": 1,
+  "id": "example.partial.members",
+  "name": "Per-member registration sample",
+  "version": "1.0.0",
+  "author": "YIERBUBU Examples",
+  "members": [
+    {
+      "id": "leaf",
+      "name": "Leaf",
+      "model": "characters/a.json",
+      "actions": [
+        {
+          "id": "pet_crown",
+          "label": "Pat head",
+          "triggers": [
+            {
+              "type": "pointer",
+              "area": "crown",
+              "gesture": "drag"
+            }
+          ],
+          "behavior": {
+            "bindings": [
+              {
+                "input": "drag.dx",
+                "range": [
+                  -25,
+                  25
+                ],
+                "target": "head.rotationDeg",
+                "values": [
+                  -10,
+                  10
+                ]
+              }
+            ],
+            "release": {
+              "durationMs": 180,
+              "easing": "spring"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bud",
+      "name": "Bud",
+      "model": "characters/b.json",
+      "actions": [
+        {
+          "id": "pinch_cheek",
+          "label": "Pinch cheek",
+          "triggers": [
+            {
+              "type": "pointer",
+              "area": "cheek",
+              "gesture": "drag"
+            }
+          ],
+          "behavior": {
+            "bindings": [
+              {
+                "input": "drag.dy",
+                "range": [
+                  -20,
+                  20
+                ],
+                "target": "head.scaleY",
+                "values": [
+                  1.12,
+                  0.9
+                ]
+              }
+            ],
+            "release": {
+              "durationMs": 180,
+              "easing": "spring"
+            }
+          }
+        },
+        {
+          "id": "menu_rub",
+          "label": "Rub cheek",
+          "triggers": [
+            {
+              "type": "menu",
+              "label": "Rub cheek"
+            }
+          ],
+          "behavior": {
+            "target": "head.rotationDeg",
+            "keyframes": [
+              [
+                0,
+                0
+              ],
+              [
+                180,
+                -8
+              ],
+              [
+                360,
+                8
+              ],
+              [
+                540,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

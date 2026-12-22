@@ -3,7 +3,7 @@
     "trayIcon": {
       "id": "pet-tray",
       "iconPath": "icons/yier-tray.png",
-      "tooltip": "一二和布布",
+      "tooltip": "Yier & Bubu",
       "showMenuOnLeftClick": false
     }
   },
@@ -21,6 +21,7 @@
         "compression": "lzma",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
+        "template": "windows/installer.nsi",
         "installerHooks": "windows/hooks.nsh"
       }
     }

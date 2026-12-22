@@ -4,7 +4,7 @@
     "trayIcon": {
       "id": "pet-tray",
       "iconPath": "icons/yier-tray.png",
-      "tooltip": "一二和布布",
+      "tooltip": "Yier & Bubu",
       "showMenuOnLeftClick": true
     }
   },
@@ -13,7 +13,11 @@
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "macOS": {
       "signingIdentity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "entitlements": "Entitlements.plist",
+      "files": {
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "./macos/zh-Hans.lproj/InfoPlist.strings"
+      }
     }
   }
 }
